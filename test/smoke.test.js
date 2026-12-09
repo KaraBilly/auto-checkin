@@ -1,0 +1,311 @@
+import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+
+import app from '../src/app.js';
+import { FileKV } from '../src/kv.js';
+import { kvScope } from '../src/kvscope.js';
+import { feishuSign } from '../src/notify.js';
+import { matches, parseCron, Scheduler } from '../src/scheduler.js';
+import Minimax from '../src/platforms/minimax.js';
+import Qoder from '../src/platforms/qoder.js';
+import Trae from '../src/platforms/trae.js';
+import WorkBuddy from '../src/platforms/workbuddy.js';
+
+const MASTER_KEY = Buffer.alloc(32, 7).toString('base64');
+const ADMIN_TOKEN = 'test-admin-token';
+
+async function withEnv(fn) {
+  const dir = await mkdtemp(join(tmpdir(), 'checkin-test-'));
+  const kv = new FileKV(join(dir, 'kv.json'));
+  await kv.ready();
+  const env = { KV: kv, MASTER_KEY, ADMIN_TOKEN, CRON_SECRET: 'test-cron' };
+  try {
+    await fn(env, kv);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+const call = (env, path, init = {}) =>
+  app.fetch(
+    new Request('http://checkin.local' + path, {
+      ...init,
+      headers: { 'X-Admin-Token': ADMIN_TOKEN, ...(init.headers || {}) },
+    }),
+    env,
+    { waitUntil() {} }
+  );
+
+test('四个平台模块都能加载且暴露 fetch / scheduled', () => {
+  for (const mod of [Trae, WorkBuddy, Qoder, Minimax]) {
+    assert.equal(typeof mod.fetch, 'function');
+    assert.equal(typeof mod.scheduled, 'function');
+  }
+});
+
+test('FileKV：读写、删除、TTL、前缀 list', async () => {
+  await withEnv(async (_env, kv) => {
+    assert.equal(await kv.get('missing'), null);
+
+    await kv.put('a', '1');
+    assert.equal(await kv.get('a'), '1');
+
+    await kv.put('ttl', 'x', { expirationTtl: 60 });
+    assert.equal(await kv.get('ttl'), 'x');
+
+    // 手动把过期时间拨到过去，验证读的时候会被过滤掉
+    kv.data.ttl = { v: 'x', e: Date.now() - 1 };
+    assert.equal(await kv.get('ttl'), null);
+
+    await assert.rejects(() => kv.put('bad', 'x', { expirationTtl: 5 }), /至少 60 秒/);
+
+    await kv.put('trae:one', '1');
+    await kv.put('wb:one', '2');
+    const scoped = kvScope(kv, 'trae:');
+    assert.deepEqual((await scoped.list()).keys, [{ name: 'one' }]);
+    assert.equal(await scoped.get('one'), '1');
+
+    await kv.delete('a');
+    assert.equal(await kv.get('a'), null);
+  });
+});
+
+test('控制台页面与鉴权', async () => {
+  await withEnv(async (env) => {
+    const page = await app.fetch(new Request('http://checkin.local/'), env, { waitUntil() {} });
+    assert.equal(page.status, 200);
+    const html = await page.text();
+    assert.match(html, /MiniMax Code/);
+    assert.match(html, /id="panel-minimax"/);
+
+    const denied = await app.fetch(new Request('http://checkin.local/api/ping'), env, { waitUntil() {} });
+    assert.equal(denied.status, 401);
+
+    const ok = await call(env, '/api/ping');
+    assert.equal(ok.status, 200);
+    assert.deepEqual(await ok.json(), { ok: true });
+  });
+});
+
+test('四个平台的账号列表与 /cron 都通', async () => {
+  await withEnv(async (env) => {
+    for (const key of ['trae', 'wb', 'qoder', 'minimax']) {
+      const res = await call(env, `/${key}/api/list`);
+      assert.equal(res.status, 200, key);
+      const data = await res.json();
+      assert.equal(data.accounts.length, 0, key);
+    }
+
+    const cron = await app.fetch(
+      new Request('http://checkin.local/cron', { method: 'POST', headers: { 'X-Cron-Secret': 'test-cron' } }),
+      env,
+      { waitUntil() {} }
+    );
+    assert.equal(cron.status, 200);
+    const body = await cron.json();
+    for (const key of ['trae', 'wb', 'qoder', 'minimax']) {
+      assert.ok(body[key], key);
+    }
+
+    const wrong = await app.fetch(
+      new Request('http://checkin.local/cron', { method: 'POST', headers: { 'X-Cron-Secret': 'nope' } }),
+      env,
+      { waitUntil() {} }
+    );
+    assert.equal(wrong.status, 401);
+  });
+});
+
+test('MiniMax 管理接口：改名 / 删除的入参校验', async () => {
+  await withEnv(async (env) => {
+    const bad = await call(env, '/minimax/api/rename', {
+      method: 'POST',
+      body: JSON.stringify({ id: 'nope', label: 'x' }),
+      headers: { 'Content-Type': 'application/json' },
+    });
+    assert.equal(bad.status, 404);
+
+    const missing = await call(env, '/minimax/api/remove', {
+      method: 'POST',
+      body: JSON.stringify({}),
+      headers: { 'Content-Type': 'application/json' },
+    });
+    assert.equal(missing.status, 400);
+  });
+});
+
+test('自动签到时间设置：默认兜底、保存、格式校验', async () => {
+  await withEnv(async (env, kv) => {
+    const first = await (await call(env, '/api/settings')).json();
+    assert.equal(first.time, '08:10');
+    assert.equal(first.fromPage, false);
+
+    const bad = await call(env, '/api/settings', {
+      method: 'POST',
+      body: JSON.stringify({ time: '25:00' }),
+      headers: { 'Content-Type': 'application/json' },
+    });
+    assert.equal(bad.status, 400);
+
+    const ok = await call(env, '/api/settings', {
+      method: 'POST',
+      body: JSON.stringify({ time: '23:05' }),
+      headers: { 'Content-Type': 'application/json' },
+    });
+    assert.equal(ok.status, 200);
+    assert.deepEqual(await ok.json(), { ok: true, cron: '05 23 * * *', time: '23:05', timezone: 'Asia/Shanghai' });
+    assert.equal(await kv.get('settings:cron'), '05 23 * * *');
+
+    const again = await (await call(env, '/api/settings')).json();
+    assert.equal(again.time, '23:05');
+    assert.equal(again.fromPage, true);
+  });
+});
+
+test('调度器热更新：换时间即生效，同计划不重复触发', () => {
+  const fired = [];
+  const s = new Scheduler({ schedules: ['10 8 * * *'], timezone: 'Asia/Shanghai', onTick: (e) => fired.push(e) });
+  s.setSchedules(['30 9 * * *']);
+  s.tick(new Date('2026-12-09T01:30:00Z'));
+  assert.deepEqual(fired, ['30 9 * * *']);
+  s.tick(new Date('2026-12-09T01:30:40Z'));
+  assert.equal(fired.length, 1);
+  s.setSchedules(['30 9 * * *']);
+  s.tick(new Date('2026-12-09T01:30:20Z'));
+  assert.equal(fired.length, 1);
+});
+
+test('通知配置读写（provider 形状）', async () => {
+  await withEnv(async (env) => {
+    const save = await call(env, '/api/notify', {
+      method: 'POST',
+      body: JSON.stringify({
+        telegram: { enabled: true, token: '123:abc', chatId: '42' },
+        qq: { enabled: false, appId: '', secret: '', openid: '' },
+        feishu: { enabled: true, webhook: 'https://open.feishu.cn/open-apis/bot/v2/hook/abc', secret: 'signed' },
+      }),
+      headers: { 'Content-Type': 'application/json' },
+    });
+    assert.equal(save.status, 200);
+    const saved = await save.json();
+    assert.deepEqual(saved.channels.sort(), ['feishu', 'telegram']);
+
+    const read = await call(env, '/api/notify');
+    const cfg = await read.json();
+    assert.deepEqual(cfg.providers.map((p) => p.key), ['telegram', 'qq', 'feishu']);
+
+    const field = (key, id) => cfg.providers.find((p) => p.key === key).fields.find((f) => f.id === id);
+    assert.equal(field('telegram', 'chatId').value, '42');
+    assert.equal(field('telegram', 'token').value, '123:abc');
+    assert.equal(cfg.providers.find((p) => p.key === 'telegram').enabled, true);
+    assert.equal(cfg.providers.find((p) => p.key === 'qq').enabled, false);
+    assert.equal(field('feishu', 'webhook').value, 'https://open.feishu.cn/open-apis/bot/v2/hook/abc');
+    assert.equal(field('feishu', 'secret').value, 'signed');
+    assert.equal(cfg.providers.find((p) => p.key === 'qq').helper, true);
+    assert.equal(cfg.fromEnv, false);
+
+    // 秘密字段留空沿用旧值，普通字段留空即清空
+    const save2 = await call(env, '/api/notify', {
+      method: 'POST',
+      body: JSON.stringify({
+        telegram: { enabled: true, token: '', chatId: '43' },
+        qq: { enabled: false },
+        feishu: { enabled: true, webhook: '', secret: '' },
+      }),
+      headers: { 'Content-Type': 'application/json' },
+    });
+    assert.equal(save2.status, 200);
+    const cfg2 = await (await call(env, '/api/notify')).json();
+    assert.equal(field2(cfg2, 'telegram', 'token').value, '123:abc');
+    assert.equal(field2(cfg2, 'telegram', 'chatId').value, '43');
+    assert.equal(field2(cfg2, 'feishu', 'webhook').value, '');
+    assert.equal(field2(cfg2, 'feishu', 'secret').value, 'signed');
+
+    function field2(c, key, id) {
+      return c.providers.find((p) => p.key === key).fields.find((f) => f.id === id);
+    }
+  });
+});
+
+test('飞书加签：base64(HMAC-SHA256(timestamp+"\\n"+secret))', async () => {
+  const ts = '1690000000';
+  const secret = 'test-secret';
+  const expect = createHmac('sha256', ts + '\n' + secret).update('').digest('base64');
+  assert.equal(await feishuSign(secret, ts), expect);
+});
+
+test('Qoder 登录按区域给出不同的授权页', async () => {
+  await withEnv(async (env) => {
+    const start = async (region) => {
+      const res = await call(env, '/qoder/api/login/start', {
+        method: 'POST',
+        body: JSON.stringify({ region }),
+        headers: { 'Content-Type': 'application/json' },
+      });
+      assert.equal(res.status, 200);
+      return res.json();
+    };
+
+    const cn = await start('cn');
+    assert.equal(cn.region, 'cn');
+    assert.equal(cn.regionName, '国内版');
+    assert.ok(cn.authUrl.startsWith('https://qoder.com.cn/device/selectAccounts?'), cn.authUrl);
+
+    const intl = await start('intl');
+    assert.equal(intl.region, 'intl');
+    assert.equal(intl.regionName, '国际版');
+    assert.ok(intl.authUrl.startsWith('https://qoder.com/device/selectAccounts?'), intl.authUrl);
+
+    // 授权参数一个都不能少，少了服务端会拒绝
+    for (const d of [cn, intl]) {
+      for (const key of ['challenge=', 'challenge_method=S256', 'machine_id=', 'nonce=']) {
+        assert.ok(d.authUrl.includes(key), `${d.region} 缺 ${key}`);
+      }
+    }
+
+    // 认不出的区域按国内版处理
+    const unknown = await start('whatever');
+    assert.equal(unknown.region, 'cn');
+  });
+});
+
+test('cron 解析与匹配', () => {
+  const daily = parseCron('10 8 * * *');
+  assert.ok(matches(daily, { minute: 10, hour: 8, dom: 1, month: 1, dow: 3 }));
+  assert.ok(!matches(daily, { minute: 11, hour: 8, dom: 1, month: 1, dow: 3 }));
+
+  const step = parseCron('*/15 * * * *');
+  assert.ok(matches(step, { minute: 0, hour: 3, dom: 1, month: 1, dow: 0 }));
+  assert.ok(matches(step, { minute: 45, hour: 3, dom: 1, month: 1, dow: 0 }));
+  assert.ok(!matches(step, { minute: 46, hour: 3, dom: 1, month: 1, dow: 0 }));
+
+  // 日与周同时限定时取并集
+  const both = parseCron('0 0 1 * 1');
+  assert.ok(matches(both, { minute: 0, hour: 0, dom: 1, month: 5, dow: 3 }));
+  assert.ok(matches(both, { minute: 0, hour: 0, dom: 9, month: 5, dow: 1 }));
+  assert.ok(!matches(both, { minute: 0, hour: 0, dom: 9, month: 5, dow: 3 }));
+
+  assert.throws(() => parseCron('10 8 * *'), /5 段/);
+  assert.throws(() => parseCron('70 8 * * *'), /超出范围/);
+});
+
+test('调度器按分钟去重', () => {
+  const fired = [];
+  const scheduler = new Scheduler({
+    schedules: ['10 8 * * *'],
+    timezone: 'Asia/Shanghai',
+    onTick: (expr) => fired.push(expr),
+  });
+
+  const at = new Date('2026-01-01T00:10:00Z'); // Asia/Shanghai 08:10
+  scheduler.tick(at);
+  scheduler.tick(new Date(at.getTime() + 15_000));
+  assert.deepEqual(fired, ['10 8 * * *']);
+
+  scheduler.tick(new Date(at.getTime() + 60_000));
+  assert.equal(fired.length, 1);
+});

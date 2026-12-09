@@ -1,0 +1,16 @@
+services:
+  checkin:
+    build: .
+    image: daily-checkin:latest
+    container_name: daily-checkin
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8787}:8787"
+    env_file:
+      - .env
+    environment:
+      DATA_DIR: /data
+      TZ: ${TZ:-Asia/Shanghai}
+      PORT: "8787"
+    volumes:
+      - ./data:/data

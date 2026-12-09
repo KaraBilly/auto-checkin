@@ -1,0 +1,15 @@
+{
+  "name": "daily-checkin",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Trae / WorkBuddy / Qoder / MiniMax Code 每日签到，自托管 Docker 版",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test \"test/*.test.js\"",
+    "deploy": "./deploy.sh"
+  }
+}
