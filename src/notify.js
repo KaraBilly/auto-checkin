@@ -166,7 +166,7 @@ const PROVIDERS = [
     },
     channel(cfg) {
       const t = cfg.telegram || {};
-      return t.enabled !== false && str(t.token) && str(t.chatId)
+      return t.enabled === true && str(t.token) && str(t.chatId)
         ? { token: str(t.token), chatId: str(t.chatId) }
         : null;
     },
@@ -204,7 +204,7 @@ const PROVIDERS = [
     },
     channel(cfg) {
       const q = cfg.qq || {};
-      return q.enabled !== false && str(q.appId) && str(q.secret) && str(q.openid)
+      return q.enabled === true && str(q.appId) && str(q.secret) && str(q.openid)
         ? { appId: str(q.appId), secret: str(q.secret), openid: str(q.openid), sandbox: !!q.sandbox }
         : null;
     },
@@ -225,7 +225,7 @@ const PROVIDERS = [
     name: '飞书机器人',
     fields: [
       { id: 'webhook', label: 'Webhook 地址', placeholder: 'https://open.feishu.cn/open-apis/bot/v2/hook/…' },
-      { id: 'secret', label: '签名密钥', placeholder: '机器人安全设置里的加签密钥（可选）', secret: true },
+      { id: 'secret', label: '签名密钥', placeholder: '机器人安全设置里的加签密钥（可选）', secret: true, optional: true },
     ],
     tip: '在飞书群里添加自定义机器人，把 Webhook 地址贴进来；机器人开了「签名校验」就把加签密钥一起填上。',
     env(s) {
@@ -235,7 +235,7 @@ const PROVIDERS = [
     },
     channel(cfg) {
       const f = cfg.feishu || {};
-      return f.enabled !== false && str(f.webhook)
+      return f.enabled === true && str(f.webhook)
         ? { webhook: str(f.webhook), secret: str(f.secret) }
         : null;
     },
@@ -335,7 +335,7 @@ function normalizeNotifyBody(body, prev) {
   for (const p of PROVIDERS) {
     const input = body?.[p.key] || {};
     const old = prev[p.key] || {};
-    const cfg = { enabled: input.enabled !== false };
+    const cfg = { enabled: input.enabled === true };
     for (const f of p.fields) {
       const v = str(input[f.id]);
       cfg[f.id] = v || (f.secret ? str(old[f.id]) : '');
@@ -365,7 +365,7 @@ async function notifyConfigForUi(env) {
     return {
       key: p.key,
       name: p.name,
-      enabled: saved.enabled !== false,
+      enabled: saved.enabled === true,
       fields: p.fields.map((f) => {
         const v = saved[f.id];
         return { id: f.id, label: f.label, placeholder: f.placeholder, secret: !!f.secret, value: v ? String(v) : '' };

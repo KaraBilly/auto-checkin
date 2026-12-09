@@ -5,3 +5,5 @@ data/
 *.log
 .DS_Store
 .taste-skill/
+wrangler.toml
+.wrangler/

@@ -1192,6 +1192,19 @@ function nvSyncLabels(){
   });
 }
 
+/* 启用中的渠道必填项没填全就拦住保存，返回错误文案（空串 = 通过） */
+function nvValidate(){
+  nvFlush();
+  var missing = [];
+  nvProviders.forEach(function(p){
+    var f = nvForm[p.key] || {};
+    if(f.enabled !== true) return;
+    var empty = p.fields.filter(function(fd){ return !fd.optional && !(f[fd.id] || '').trim(); });
+    if(empty.length) missing.push(p.name + ' 的 ' + empty.map(function(fd){ return fd.label; }).join('、'));
+  });
+  return missing.length ? '还没填全：' + missing.join('；') + '。填全再保存，或取消启用。' : '';
+}
+
 function nvRenderChannel(){
   var p = nvProviders.find(function(x){ return x.key === nvCur; });
   if(!p) return;
@@ -1230,7 +1243,10 @@ function nvOpen(){
   $('#nvMsg').textContent = '读取配置中…';
   api('/api/notify').then(function(c){
     nvRender(c);
-    $('#nvMsg').textContent = c.fromEnv ? '当前读的是环境变量，保存后会改存到数据文件。' : '';
+    var fromEnvActive = c.fromEnv && c.providers.some(function(p){ return p.enabled; });
+    $('#nvMsg').textContent = fromEnvActive
+      ? '当前读的是环境变量，保存后会改存到数据文件。'
+      : '每个渠道默认未启用：填全必填项，勾选「启用这个渠道」再保存。';
   }).catch(function(e){
     $('#nvMsg').textContent = String(e.message || e);
   });
@@ -1436,6 +1452,8 @@ if(saved) login(saved);
 
   var saveBtn = document.getElementById('nvSave');
   if(saveBtn) saveBtn.onclick = function(){
+    var block = nvValidate();
+    if(block){ document.getElementById('nvMsg').textContent = block; return; }
     saveBtn.disabled = true;
     document.getElementById('nvMsg').textContent = '保存中…';
     nvSave().then(function(d){
@@ -1450,6 +1468,8 @@ if(saved) login(saved);
 
   var testBtn = document.getElementById('nvTest');
   if(testBtn) testBtn.onclick = function(){
+    var block = nvValidate();
+    if(block){ document.getElementById('nvMsg').textContent = block; return; }
     testBtn.disabled = true;
     document.getElementById('nvMsg').textContent = '发送中…';
     nvSave()

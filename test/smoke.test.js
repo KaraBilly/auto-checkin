@@ -214,7 +214,7 @@ test('通知配置读写（provider 形状）', async () => {
       body: JSON.stringify({
         telegram: { enabled: true, token: '', chatId: '43' },
         qq: { enabled: false },
-        feishu: { enabled: true, webhook: '', secret: '' },
+        feishu: { enabled: false, webhook: '', secret: '' },
       }),
       headers: { 'Content-Type': 'application/json' },
     });
@@ -224,9 +224,28 @@ test('通知配置读写（provider 形状）', async () => {
     assert.equal(field2(cfg2, 'telegram', 'chatId').value, '43');
     assert.equal(field2(cfg2, 'feishu', 'webhook').value, '');
     assert.equal(field2(cfg2, 'feishu', 'secret').value, 'signed');
+    assert.equal(cfg2.providers.find((p) => p.key === 'feishu').enabled, false);
+
+    // 启用但必填项没填全 → 拒绝保存
+    const badSave = await call(env, '/api/notify', {
+      method: 'POST',
+      body: JSON.stringify({ feishu: { enabled: true, webhook: '', secret: '' } }),
+      headers: { 'Content-Type': 'application/json' },
+    });
+    assert.equal(badSave.status, 400);
+    assert.match((await badSave.json()).error, /还没填全/);
 
     function field2(c, key, id) {
       return c.providers.find((p) => p.key === key).fields.find((f) => f.id === id);
+    }
+  });
+});
+
+test('通知渠道默认全部未启用', async () => {
+  await withEnv(async (env) => {
+    const cfg = await (await call(env, '/api/notify')).json();
+    for (const p of cfg.providers) {
+      assert.equal(p.enabled, false, p.key);
     }
   });
 });

@@ -23,6 +23,7 @@ import { kvFor } from './kvscope.js';
 import { PAGE } from './console.js';
 import { cronFromTime, loadCronSetting, saveCronSetting, timeFromCron } from './settings.js';
 import {
+  PROVIDERS,
   QQ_OPENID_HELPER,
   loadNotifyConfig,
   normalizeNotifyBody,
@@ -260,6 +261,12 @@ export default {
         if (!a.ok) return a.res;
         const body = await request.json().catch(() => ({}));
         const cfg = normalizeNotifyBody(body, await loadNotifyConfig(env));
+        const missing = PROVIDERS
+          .filter((p) => cfg[p.key] && cfg[p.key].enabled !== false && !p.channel(cfg))
+          .map((p) => p.name);
+        if (missing.length) {
+          return json({ error: '还没填全：' + missing.join('、') + '。填全再保存，或取消启用。' }, 400);
+        }
         await saveNotifyConfig(env, cfg);
 
         const ch = await notifyChannels(env);

@@ -1,0 +1,26 @@
+# Cloudflare Workers 部署配置。
+# 用法：cp wrangler.toml.example wrangler.toml，把 KV id 填进来，
+# 然后按 README「部署 → Cloudflare Workers」设置密钥并部署。
+
+name = "auto-checkin"
+main = "src/app.js"
+compatibility_date = "2025-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+# 数据命名空间：用 `npx wrangler kv namespace create KV` 拿到 id
+[[kv_namespaces]]
+binding = "KV"
+id = "把 kv namespace create 输出的 id 贴在这里"
+
+# 定时签到（Cloudflare Cron Triggers，按 UTC 写）。
+# "10 0 * * *" = 北京时间 08:10；多条用逗号分隔，例如 "10 0 * * *,30 4 * * *"
+[triggers]
+crons = ["10 0 * * *"]
+
+[vars]
+TZ = "Asia/Shanghai"
+
+# 下面三个是密钥，不要写进这个文件，用命令设置：
+#   npx wrangler secret put MASTER_KEY    # openssl rand -base64 32 的输出
+#   npx wrangler secret put ADMIN_TOKEN   # openssl rand -hex 24 的输出
+#   npx wrangler secret put CRON_SECRET

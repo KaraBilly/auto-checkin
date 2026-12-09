@@ -5,6 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](package.json)
 [![Docker](https://img.shields.io/badge/docker-ready-blue.svg)](Dockerfile)
+[![Cloudflare Workers](https://img.shields.io/badge/cloudflare_workers-ready-orange.svg)](wrangler.toml.example)
 
 - **零依赖**：只用 Node 22+ 内置能力（`fetch` / `crypto.subtle` / `node:http`），不需要 `npm install`
 - **数据自持**：令牌与通知配置以 AES-256-GCM 加密存在 `DATA_DIR/kv.json`
@@ -19,7 +20,7 @@
 | 签到内容 | 每日积分领取 | 每日签到 | 每日活动领取（credits） | 每日签到积分 |
 | 列表额外信息 | 余额、本次到账 | 连签天数、本期累计 | 本次到账、累计领取 | 连签天数、本次到账、累计领取 |
 
-## 快速开始
+## 部署
 
 ### Docker Compose（推荐）
 
@@ -76,6 +77,40 @@ ssh my-server "cd ~/daily-checkin && docker compose restart"     # 重启
 ssh my-server "cp ~/daily-checkin/data/kv.json ~/kv-backup.json" # 备份（密文）
 ```
 
+### Cloudflare Workers
+
+项目本体就是 Worker 形态（`src/app.js` 即入口，数据走 KV、定时走 Cron Triggers），不想养服务器可以直接发到 Cloudflare Workers：
+
+1. 安装 wrangler（`npm i -g wrangler`，或全程用 `npx wrangler`）
+2. 建 KV 命名空间，把输出的 id 填进配置：
+
+   ```bash
+   npx wrangler kv namespace create KV
+   cp wrangler.toml.example wrangler.toml   # 编辑，把 KV id 填进去
+   ```
+
+3. 设置密钥（每条命令都是「粘贴一行、回车」）：
+
+   ```bash
+   npx wrangler secret put MASTER_KEY    # openssl rand -base64 32 的输出
+   npx wrangler secret put ADMIN_TOKEN   # openssl rand -hex 24 的输出，控制台登录密码
+   npx wrangler secret put CRON_SECRET
+   ```
+
+4. 部署并打开控制台：
+
+   ```bash
+   npx wrangler deploy
+   # 控制台形如 https://auto-checkin.<你的子域>.workers.dev/
+   ```
+
+注意事项：
+
+- 定时来自 `wrangler.toml` 的 `[triggers] crons`（**UTC 时间**，`10 0 * * *` = 北京时间 08:10）；`CRON_SCHEDULE` / `RUN_ON_START` / `PORT` / `HOST` / `DATA_DIR` 是自托管专属，在 Worker 上不生效
+- 数据存在 KV 命名空间（绑定名 `KV`），同样用 `MASTER_KEY` 加密；免费版每天 1000 次写 / 10 万次读，几个账号的日常签到绰绰有余
+- 配置里已开 `nodejs_compat`（MiniMax 适配层用到 `node:crypto` 的 md5）
+- 也可以照旧用外部定时器打 `POST /cron`（带 `X-Cron-Secret`）
+
 ## 环境变量
 
 | 变量 | 必填 | 默认 | 说明 |
@@ -95,6 +130,10 @@ ssh my-server "cp ~/daily-checkin/data/kv.json ~/kv-backup.json" # 备份（密�
 | `MINIMAX_DESKTOP_VERSION` | | `0.8.7` | MiniMax Code 客户端版本号，接口升级后可跟着调 |
 
 ## 使用
+
+登录后就是控制台，四个平台的账号、定时签到和通知都在这一页管理：
+
+![签到控制台](docs/screenshots/console.png)
 
 ### 添加账号
 
@@ -158,7 +197,9 @@ curl -X POST "http://127.0.0.1:8787/cron?key=你的CRON_SECRET"
 
 ### 结果通知
 
-点顶栏「通知」打开配置，三个渠道（Telegram / QQ 机器人 / 飞书机器人）各自独立，填完点「发测试」就能立刻验证。也可以直接用环境变量配（控制台保存后会改存进数据文件）。
+点顶栏「通知设置」打开配置，下拉框切换渠道，每个渠道**默认未启用**：填全必填项、勾选「启用这个渠道」后才能保存，填完点「发测试消息」就能立刻验证。也可以直接用环境变量配（控制台保存后会改存进数据文件）。
+
+![通知设置](docs/screenshots/notify.png)
 
 - **Telegram**：找 [@BotFather](https://t.me/BotFather) 发 `/newbot` 拿 Bot Token；先给 bot 发一条消息，再打开 `https://api.telegram.org/bot<token>/getUpdates` 取 `chat.id`。
 - **QQ 官方机器人**：到 [q.qq.com](https://q.qq.com) 创建机器人拿 AppID / AppSecret。**OpenID 用一个本机脚本拿**，不需要域名、不需要备案：
@@ -210,23 +251,6 @@ MiniMax Code  ✅ 1/1
   "minimax": { "accounts": 1, "checked": 1, "already": 0, "failed": 0, "cooling": 0, "results": [] }
 }
 ```
-
-## 项目结构
-
-```
-src/
-  server.js            node:http ↔ Request/Response 桥接、cron 调度接线
-  app.js               路由外壳：/cron、/api/*、各平台命名空间
-  config.js            环境变量校验
-  kv.js / kvscope.js   文件版 KV + 按平台前缀隔离
-  scheduler.js         5 段 cron 解析与调度
-  notify.js            Telegram / QQ / 飞书通知（provider 注册表）
-  console.js           单文件控制台页面
-  platforms/
-    trae.js workbuddy.js qoder.js minimax.js
-```
-
-各平台模块保持了 Cloudflare Worker 的 `fetch(request, env, ctx)` / `scheduled(event, env, ctx)` 签名，从上游同步改动时只需要替换文件内容，不用改调用方式。
 
 ## 开发
 
