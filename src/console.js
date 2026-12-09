@@ -2,7 +2,7 @@
  * 控制台页面（单文件 HTML）。
  *
  * 移植自 worker.js 的 PAGE，额外加了 MiniMax Code 标签页与设备码登录。
- * 视觉按 tasteskill 的设计系统来：发牌得到的 soot + lime 配色、一套按钮、一套卡片、一条细线。
+ * 深色 + 柠檬绿配色：一套按钮、一套卡片、一条细线。
  */
 
 const BUILD = '2026-11-02';
@@ -22,7 +22,7 @@ const PAGE = `<!DOCTYPE html>
 <style>
   :root{
     color-scheme:dark;
-    /* 发牌得到的调色板：soot-pale-lime（近黑底 + 柠檬绿强调色） */
+    /* 配色：近黑底 + 柠檬绿强调色 */
     --bg:#0f0f0f;--surface:#1a1a1a;--ink:#ffffff;--muted:#8f8f8f;
     --accent:#dafa9c;--accent-ink:#0f0f0f;--action:#dafa9c;--action-ink:#0f0f0f;
     --line:rgba(255,255,255,.11);--line-strong:rgba(255,255,255,.20);
@@ -279,7 +279,7 @@ const PAGE = `<!DOCTYPE html>
       </div>
       <div class="bar-actions">
         <p class="stat">今日已签 <b id="statAll">—</b></p>
-        <a class="btn btn--secondary" href="https://github.com/ggzhzc/workbuddy-trae-checkin" target="_blank" rel="noopener noreferrer">
+        <a class="btn btn--secondary" href="https://github.com/KaraBilly/auto-checkin" target="_blank" rel="noopener noreferrer">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5C5.73.5.9 5.34.9 11.6c0 4.91 3.17 9.07 7.57 10.53.55.1.75-.24.75-.53 0-.26-.01-1.13-.02-2.05-3.08.67-3.73-1.31-3.73-1.31-.5-1.28-1.23-1.62-1.23-1.62-1-.69.08-.67.08-.67 1.11.08 1.7 1.14 1.7 1.14.98 1.69 2.58 1.2 3.21.92.1-.72.39-1.21.7-1.48-2.46-.28-5.05-1.23-5.05-5.48 0-1.21.43-2.2 1.14-2.98-.12-.28-.5-1.41.11-2.94 0 0 .93-.3 3.05 1.14a10.5 10.5 0 0 1 5.56 0c2.11-1.44 3.04-1.14 3.04-1.14.61 1.53.23 2.66.11 2.94.71.78 1.14 1.77 1.14 2.98 0 4.26-2.6 5.19-5.07 5.47.4.34.75 1.01.75 2.04 0 1.48-.01 2.68-.01 3.04 0 .29.19.64.76.53 4.4-1.46 7.56-5.62 7.56-10.53C23.1 5.34 18.27.5 12 .5z"/></svg>
           <span>GitHub 仓库</span>
         </a>

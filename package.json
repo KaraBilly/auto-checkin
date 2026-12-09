@@ -1,9 +1,28 @@
 {
-  "name": "daily-checkin",
+  "name": "auto-checkin",
   "version": "1.0.0",
-  "private": true,
   "type": "module",
-  "description": "Trae / WorkBuddy / Qoder / MiniMax Code 每日签到，自托管 Docker 版",
+  "description": "Trae / WorkBuddy / Qoder / MiniMax Code 每日签到，自托管 Docker 版（Node 22+，零依赖）",
+  "license": "MIT",
+  "author": "KaraBilly",
+  "homepage": "https://github.com/KaraBilly/auto-checkin#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KaraBilly/auto-checkin.git"
+  },
+  "bugs": {
+    "url": "https://github.com/KaraBilly/auto-checkin/issues"
+  },
+  "keywords": [
+    "checkin",
+    "daily-checkin",
+    "trae",
+    "workbuddy",
+    "qoder",
+    "minimax",
+    "docker",
+    "self-hosted"
+  ],
   "engines": {
     "node": ">=22"
   },

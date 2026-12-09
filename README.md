@@ -1,8 +1,17 @@
-# Trae + WorkBuddy + Qoder + MiniMax Code 每日签到 · Docker 自托管版
+# Auto Checkin —— Trae / WorkBuddy / Qoder / MiniMax Code 每日签到
 
-把四个平台的每日签到搬到自己机器上跑：**不用开电脑、不用装客户端、不用守时间**。各平台登录一次把账号托管进去，之后服务自己续期令牌、按时签到。
+自托管的每日签到服务：把四个 AI 编程平台的每日签到搬到自己的服务器上跑，**不用开电脑、不用装客户端、不用守时间**。各平台扫码登录一次把账号托管进去，之后服务自己续期令牌、按时签到，并可推送结果通知。
 
-本项目参考 [ggzhzc/workbuddy-trae-checkin](https://github.com/ggzhzc/workbuddy-trae-checkin)（Cloudflare Worker 版）移植为 Node.js + Docker 部署，并参考 [Origin-XiChen/AutoCredit](https://github.com/Origin-XiChen/AutoCredit) 增加了 MiniMax Code 签到。
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](package.json)
+[![Docker](https://img.shields.io/badge/docker-ready-blue.svg)](Dockerfile)
+
+- **零依赖**：只用 Node 22+ 内置能力（`fetch` / `crypto.subtle` / `node:http`），不需要 `npm install`
+- **数据自持**：令牌与通知配置以 AES-256-GCM 加密存在 `DATA_DIR/kv.json`
+- **自带定时**：内置 cron 调度，也支持外部调度器打 `/cron`
+- **通知可选**：Telegram / QQ 官方机器人 / 飞书机器人
+
+## 支持的平台
 
 | | Trae | WorkBuddy | Qoder | MiniMax Code |
 | --- | --- | --- | --- | --- |
@@ -10,66 +19,36 @@
 | 签到内容 | 每日积分领取 | 每日签到 | 每日活动领取（credits） | 每日签到积分 |
 | 列表额外信息 | 余额、本次到账 | 连签天数、本期累计 | 本次到账、累计领取 | 连签天数、本次到账、累计领取 |
 
-- **零依赖**：只用 Node 22+ 内置能力（`fetch` / `crypto.subtle` / `node:http`），不需要 `npm install`
-- **数据自持**：KV 换成 `DATA_DIR/kv.json`，令牌 AES-256-GCM 加密存储
-- **自带定时**：内置 cron 调度，也可以让外部调度器打 `/cron`
+## 快速开始
 
----
-
-## 一、部署
-
-### 一条命令发到远端主机（推荐）
-
-仓库自带 [deploy.sh](deploy.sh)：同步代码 → 准备 `.env` → 构建启动 → 健康检查，全部通过 SSH 完成。
+### Docker Compose（推荐）
 
 ```bash
-./deploy.sh          # 或 npm run deploy
-```
-
-默认发到 SSH 别名 `kdr` 的 `~/daily-checkin`，监听 8787。可覆盖：
-
-```bash
-DEPLOY_HOST=my-server DEPLOY_DIR=apps/checkin PORT=9000 ./deploy.sh
-```
-
-首次部署会在远端生成 `.env`（`MASTER_KEY` / `ADMIN_TOKEN` / `CRON_SECRET`，权限 600），之后每次部署都**保留远端已有的 `.env` 和 `data/`**，只更新代码。本机有 `.env` 且远端还没有时，会把本机那份传上去。
-
-拿登录密码：
-
-```bash
-ssh kdr "grep ^ADMIN_TOKEN ~/daily-checkin/.env"
-```
-
-常用运维：
-
-```bash
-ssh kdr "docker logs -f daily-checkin"                    # 看日志
-ssh kdr "cd ~/daily-checkin && docker compose restart"    # 重启
-ssh kdr "cp ~/daily-checkin/data/kv.json ~/kv-backup.json" # 备份（密文）
-```
-
-### Docker Compose（本机部署）
-
-```bash
+git clone https://github.com/KaraBilly/auto-checkin.git
+cd auto-checkin
 cp .env.example .env
-# 生成两个必填密钥，填进 .env
+# 编辑 .env，生成并填入两个必填密钥
 openssl rand -base64 32   # → MASTER_KEY（44 字符，以 = 结尾）
 openssl rand -hex 24      # → ADMIN_TOKEN（控制台登录密码）
 docker compose up -d
 ```
 
-打开 `http://<你的机器 IP>:8787`，输入 `ADMIN_TOKEN` 登录。
+打开 `http://<你的机器 IP>:8787`，输入 `ADMIN_TOKEN` 登录，然后在控制台里添加账号。
+
+> `MASTER_KEY` 是加密所有令牌的根密钥，丢了就只能重新扫码登录——**存进密码管理器**。
+> `data/kv.json` 里虽然是密文，也不要提交到仓库（已在 `.gitignore` 里）。
 
 ### 直接 docker run
 
 ```bash
-docker run -d --name daily-checkin --restart unless-stopped \
+docker build -t auto-checkin .
+docker run -d --name auto-checkin --restart unless-stopped \
   -p 8787:8787 \
   -v "$PWD/data:/data" \
   -e MASTER_KEY="$(openssl rand -base64 32)" \
   -e ADMIN_TOKEN="$(openssl rand -hex 24)" \
   -e TZ=Asia/Shanghai \
-  daily-checkin:latest
+  auto-checkin
 ```
 
 ### 不用 Docker
@@ -79,10 +58,25 @@ node --version   # 需要 >= 22
 MASTER_KEY="$(openssl rand -base64 32)" ADMIN_TOKEN="$(openssl rand -hex 24)" node src/server.js
 ```
 
-> `MASTER_KEY` 丢了 = 数据文件里的令牌全解不开，只能重新扫码登录，**存进密码管理器**。
-> `data/kv.json` 已经是密文，但仍然不要提交到仓库（已在 `.gitignore` 里）。
+### 一键发到远端主机（deploy.sh）
 
-### 环境变量
+仓库自带 [deploy.sh](deploy.sh)：同步代码 → 准备 `.env` → 构建启动 → 健康检查，全部通过 SSH 完成。先在 `~/.ssh/config` 里配好目标主机，然后：
+
+```bash
+DEPLOY_HOST=my-server ./deploy.sh
+DEPLOY_HOST=my-server DEPLOY_DIR=apps/checkin PORT=9000 ./deploy.sh
+```
+
+`DEPLOY_HOST` 必填（SSH 别名或 `user@host`）。首次部署会在远端生成 `.env`（`MASTER_KEY` / `ADMIN_TOKEN` / `CRON_SECRET`，权限 600）；之后每次部署都保留远端已有的 `.env` 和 `data/`，只更新代码。
+
+```bash
+ssh my-server "grep ^ADMIN_TOKEN ~/daily-checkin/.env"           # 拿登录密码
+ssh my-server "docker logs -f daily-checkin"                     # 看日志
+ssh my-server "cd ~/daily-checkin && docker compose restart"     # 重启
+ssh my-server "cp ~/daily-checkin/data/kv.json ~/kv-backup.json" # 备份（密文）
+```
+
+## 环境变量
 
 | 变量 | 必填 | 默认 | 说明 |
 | --- | --- | --- | --- |
@@ -90,36 +84,29 @@ MASTER_KEY="$(openssl rand -base64 32)" ADMIN_TOKEN="$(openssl rand -hex 24)" no
 | `ADMIN_TOKEN` | ✅ | — | 控制台登录密码 |
 | `CRON_SECRET` | | 回退 `ADMIN_TOKEN` | 外部调度器调 `/cron` 的口令 |
 | `CRON_SCHEDULE` | | `10 8 * * *` | 5 段 cron，**按 `TZ` 解释**，多条用逗号分隔 |
-| `TZ` | | `Asia/Shanghai` | 定时与「今天」的判定时区 |
+| `TZ` | | `Asia/Shanghai` | 定时任务时区；各平台「今天」按北京时间（UTC+8）判定，与平台服务器口径一致 |
 | `RUN_ON_START` | | `0` | 置 `1` 则启动时立刻跑一轮 |
 | `PORT` / `HOST` | | `8787` / `0.0.0.0` | 监听地址 |
 | `DATA_DIR` | | `./data`（容器内 `/data`） | 数据目录 |
 | `TG_BOT_TOKEN` / `TG_CHAT_ID` | | — | Telegram 通知（也可在控制台填） |
 | `QQ_APP_ID` / `QQ_APP_SECRET` / `QQ_OPENID` / `QQ_SANDBOX` | | — | QQ 官方机器人通知 |
 | `FEISHU_WEBHOOK` / `FEISHU_SECRET` | | — | 飞书机器人通知 |
-| `MINIMAX_DESKTOP_VERSION` | | `0.8.7` | 可选，MiniMax Code 客户端版本号 |
+| `QODER_MACHINE_TOKEN` / `QODER_MACHINE_CODE` / `QODER_MACHINE_TYPE` | | — | Qoder 设备通行证（UMID 三件套），可提升活动下发，见下文 |
+| `MINIMAX_DESKTOP_VERSION` | | `0.8.7` | MiniMax Code 客户端版本号，接口升级后可跟着调 |
 
----
+## 使用
 
-## 二、添加账号
+### 添加账号
 
-登录控制台后按标签页添加。
+登录控制台后按标签页添加，四个平台的登录方式各不相同。
 
-### Trae：抖音扫码
-
-点「添加账号」→ 抖音扫码确认 → 浏览器会跳到一个**打不开的** `127.0.0.1` 页面（正常）→ 复制地址栏整段链接，回控制台粘到右侧输入框（粘贴即生效）。
+**Trae：抖音扫码** —— 点「添加账号」→ 抖音扫码确认 → 浏览器会跳到一个**打不开的** `127.0.0.1` 页面（正常现象）→ 复制地址栏整段链接，回控制台粘到输入框（粘贴即生效）。
 
 > 粘的是扫码之后那个 `127.0.0.1:17388/...` 的地址，不是前面授权页的地址。
 
-### WorkBuddy：微信扫码
+**WorkBuddy：微信扫码** —— 点「添加账号」→ 新窗口打开官方登录页 → 微信扫码确认 → 账号自动出现，窗口自动关闭。二维码约 5–6 分钟有效。
 
-点「添加账号」→ 新窗口打开官方登录页 → 微信扫码确认 → 账号自动出现，窗口自动关闭。二维码约 5–6 分钟有效。
-
-### Qoder：设备授权（国内版 / 国际版）
-
-点「添加账号（国内版）」或「添加账号（国际版）」→ 在新窗口登录并确认授权 → 服务轮询到结果后自动入库。
-
-两边是**独立的账号体系**，需要分别添加：
+**Qoder：设备授权** —— 点「添加账号（国内版 / 国际版）」→ 在新窗口登录并确认授权 → 服务轮询到结果后自动入库。两边是独立的账号体系，需要分别添加：
 
 | | 授权页 | 接口 |
 | --- | --- | --- |
@@ -128,15 +115,11 @@ MASTER_KEY="$(openssl rand -base64 32)" ADMIN_TOKEN="$(openssl rand -hex 24)" no
 
 > 国际版活动接口会按出口 IP 判地区，国内网络直连可能拿不到活动或需要代理；账号列表里会显示「国际版」小标。
 
-### MiniMax Code：设备码登录
+**MiniMax Code：设备码登录** —— 点「添加账号（国内版 / 国际版）」→ 页面显示一串授权码，并在新窗口打开官方授权页 → 登录并确认 → 本页自动保存账号。设备码约 5 分钟有效。
 
-点「添加账号（国内版）」或「添加账号（国际版）」→ 页面会显示一串授权码，并在新窗口打开官方授权页 → 登录并确认 → 本页自动保存账号，窗口自动关闭。设备码约 5 分钟有效。
+走的是官方 OAuth 设备码流程（`/oauth2/device/code` + PKCE），拿到的是**一条独立的 refresh token 链**，不会顶掉本机 MiniMax Code 客户端的登录态。access token 约 1 小时过期，服务会在到期前自动用 refresh token 换新并立刻落盘。
 
-走的是官方 OAuth 设备码流程（`/oauth2/device/code` + PKCE），拿到的是**一条独立的 refresh token 链**，不会顶掉你本机 MiniMax Code 客户端的登录态。access token 约 1 小时过期，服务会在到期前自动用 refresh token 换新，并把轮换后的新 refresh token 立刻落盘。
-
----
-
-## 三、控制台
+### 控制台
 
 顶栏「今日已签」是四个平台合计；「全部签到」四个平台一起跑；标签页分别管理，标签上的数字是当日已签数。
 
@@ -154,19 +137,13 @@ MASTER_KEY="$(openssl rand -base64 32)" ADMIN_TOKEN="$(openssl rand -hex 24)" no
 >
 > 「累计」是本工具自己记的领取量，不是官网余额（这些接口不返回余额）。
 
----
+### 定时签到
 
-## 四、定时任务
+**内置调度（推荐）**：`CRON_SCHEDULE` 按 **`TZ` 时区**解释，默认 `10 8 * * *` 即每天 08:10（`TZ=Asia/Shanghai`）。多条用逗号分隔，例如 `10 8 * * *,30 12 * * *`。
 
-### 方式一：内置调度（推荐）
+也可以在控制台右上角「设置签到时间」里选一个每天的时间：保存后立即生效（不用重启），存在数据文件里，此后以页面设置为准，环境变量 `CRON_SCHEDULE` 不再起作用。
 
-`CRON_SCHEDULE` 用的是**本机时区**，不是 UTC。默认 `10 8 * * *` 即每天 08:10（`TZ=Asia/Shanghai`）。多条用逗号分隔，例如 `10 8 * * *,30 12 * * *`。
-
-**在页面上改时间**：控制台右上角「设置签到时间」，选一个每天的时间保存即可。保存后立即生效（不用重启），存在数据文件里，重启也不丢；此后以页面设置为准，环境变量 `CRON_SCHEDULE` 不再起作用。环境变量里是多条 / 复杂 cron 时，页面上会提示，保存一次后同样以页面为准。
-
-容器重启不会丢调度；改完环境变量重启即可。
-
-### 方式二：外部定时器
+**外部定时器**：
 
 ```bash
 curl -X POST http://127.0.0.1:8787/cron -H "X-Cron-Secret: 你的CRON_SECRET"
@@ -174,53 +151,26 @@ curl -X POST http://127.0.0.1:8787/cron -H "X-Cron-Secret: 你的CRON_SECRET"
 curl -X POST "http://127.0.0.1:8787/cron?key=你的CRON_SECRET"
 ```
 
-返回：
-
-```json
-{
-  "at": "2026-12-09T19:50:49.951 +08:00",
-  "trae":    { "accounts": 1, "checked": 1, "already": 0, "failed": 0, "results": [] },
-  "wb":      { "accounts": 1, "checked": 0, "already": 1, "failed": 0, "results": [] },
-  "qoder":   { "accounts": 1, "checked": 1, "already": 0, "failed": 0, "results": [] },
-  "minimax": { "accounts": 1, "checked": 1, "already": 0, "failed": 0, "cooling": 0, "results": [] }
-}
-```
-
-几个注意点：
-
 - **不会重复加分**：签到接口幂等，多调几次只是多跑几遍流程，已经领过的会显示「今日已签」。
-- `/cron` 走 `force=false`：账号在冷却期内、或今天已签，会直接跳过。想强制重试用后台的「全部签到」按钮（`force=1`）。
+- `/cron` 走 `force=false`：账号在冷却期内、或今天已签，会直接跳过。想强制重试用控制台的「全部签到」按钮（`force=1`）。
 - 口令错了返回 401；没配任何口令返回 500。
 - 配了通知渠道时，发送失败会多一个 `notifyError` 字段。
 
----
-
-## 五、签到结果通知
+### 结果通知
 
 点顶栏「通知」打开配置，三个渠道（Telegram / QQ 机器人 / 飞书机器人）各自独立，填完点「发测试」就能立刻验证。也可以直接用环境变量配（控制台保存后会改存进数据文件）。
 
-### Telegram
+- **Telegram**：找 [@BotFather](https://t.me/BotFather) 发 `/newbot` 拿 Bot Token；先给 bot 发一条消息，再打开 `https://api.telegram.org/bot<token>/getUpdates` 取 `chat.id`。
+- **QQ 官方机器人**：到 [q.qq.com](https://q.qq.com) 创建机器人拿 AppID / AppSecret。**OpenID 用一个本机脚本拿**，不需要域名、不需要备案：
 
-1. 找 [@BotFather](https://t.me/BotFather) 发 `/newbot`，拿到 `123456:ABC...` → 填 **Bot Token**
-2. 先给你的 bot 发一条消息，再打开 `https://api.telegram.org/bot<token>/getUpdates`，找 `"chat":{"id":123456789}` → 填 **Chat ID**
+  ```bash
+  curl -O http://你的地址:8787/qq/openid-helper.mjs && node openid-helper.mjs <AppID> <AppSecret>
+  ```
 
-### QQ 官方机器人
+  脚本连上 QQ 的 WebSocket 网关等 60 秒，这期间用手机 QQ 给机器人发一条私聊消息，它会把 `user_openid` 打印出来然后自己退出。
+- **飞书机器人**：在飞书群里「设置 → 群机器人 → 添加机器人 → 自定义机器人」拿 Webhook 地址。机器人开了「签名校验」就把加签密钥一起填上（算法 `base64(HMAC-SHA256(timestamp+"\n"+secret))`，已按官方实现）。
 
-到 [q.qq.com](https://q.qq.com) 建一个机器人，拿 **AppID** 和 **AppSecret** 填进页面。
-
-**OpenID 用一个本机脚本拿**，不需要域名、不需要备案：
-
-```bash
-curl -O http://你的地址:8787/qq/openid-helper.mjs && node openid-helper.mjs <AppID> <AppSecret>
-```
-
-脚本会连上 QQ 的 WebSocket 网关，等你 60 秒——这期间用手机 QQ 给机器人发一条私聊消息，它就会把 `user_openid` 打印出来，然后自己退出。
-
-### 飞书机器人
-
-在飞书群里「设置 → 群机器人 → 添加机器人 → 自定义机器人」拿到 Webhook 地址，填进页面即可。机器人开了「签名校验」就把加签密钥一起填上（签名算法为 `base64(HMAC-SHA256(timestamp+"\n"+secret))`，已按官方实现）。
-
-### 通知长什么样
+通知长这样：
 
 ```
 📋 签到完成 · 12-09 08:10
@@ -235,9 +185,57 @@ MiniMax Code  ✅ 1/1
 
 通道全部失败不影响签到结果，错误只会记在接口返回的 `notifyError` 里。
 
----
+## API 概览
 
-## 六、常见问题
+| 路径 | 鉴权 | 说明 |
+| --- | --- | --- |
+| `/` | — | 控制台页面 |
+| `POST /cron` | `X-Cron-Secret` / `?key=` | 触发一轮签到（四平台依次） |
+| `GET` `POST /api/settings` | admin | 自动签到时间读写（保存后热生效） |
+| `GET` `POST /api/notify` | admin | 通知配置读写 |
+| `POST /api/notify/test` | admin | 按当前配置发测试通知 |
+| `POST /api/run-all` | admin | 四个平台一起签到（`?force=1` 强制） |
+| `/trae` `/wb` `/qoder` `/minimax` + `/api/*` | admin | 各平台账号管理（列表 / 登录 / 改名 / 删除 / 签到） |
+| `GET /qq/openid-helper.mjs` | — | 下载 QQ OpenID 抓取脚本 |
+| `GET /qoder/api/inspect?id=…` | admin | Qoder 诊断：看活动接口的原始返回 |
+
+`/cron` 返回示例：
+
+```json
+{
+  "at": "2026-12-09T19:50:49.951 +08:00",
+  "trae":    { "accounts": 1, "checked": 1, "already": 0, "failed": 0, "results": [] },
+  "wb":      { "accounts": 1, "checked": 0, "already": 1, "failed": 0, "results": [] },
+  "qoder":   { "accounts": 1, "checked": 1, "already": 0, "failed": 0, "results": [] },
+  "minimax": { "accounts": 1, "checked": 1, "already": 0, "failed": 0, "cooling": 0, "results": [] }
+}
+```
+
+## 项目结构
+
+```
+src/
+  server.js            node:http ↔ Request/Response 桥接、cron 调度接线
+  app.js               路由外壳：/cron、/api/*、各平台命名空间
+  config.js            环境变量校验
+  kv.js / kvscope.js   文件版 KV + 按平台前缀隔离
+  scheduler.js         5 段 cron 解析与调度
+  notify.js            Telegram / QQ / 飞书通知（provider 注册表）
+  console.js           单文件控制台页面
+  platforms/
+    trae.js workbuddy.js qoder.js minimax.js
+```
+
+各平台模块保持了 Cloudflare Worker 的 `fetch(request, env, ctx)` / `scheduled(event, env, ctx)` 签名，从上游同步改动时只需要替换文件内容，不用改调用方式。
+
+## 开发
+
+```bash
+node --test "test/*.test.js"   # 冒烟测试
+node src/server.js             # 本地起服务
+```
+
+## 常见问题
 
 | 现象 | 处理 |
 | --- | --- |
@@ -255,36 +253,19 @@ MiniMax Code  ✅ 1/1
 
 排障时可以看容器日志（`docker logs -f daily-checkin`）；Qoder 的细节用 `GET /qoder/api/inspect?id=<账号id>` 看。
 
----
+## 参考项目
 
-## 七、开发
+- [ggzhzc/workbuddy-trae-checkin](https://github.com/ggzhzc/workbuddy-trae-checkin) —— Cloudflare Worker 版签到，本项目的 Trae / WorkBuddy / Qoder 适配逻辑移植自它（上游未声明许可证）
+- [Origin-XiChen/AutoCredit](https://github.com/Origin-XiChen/AutoCredit)（GPL-3.0）—— MiniMax Code 签到思路参考
 
-```bash
-node --test "test/*.test.js"   # 冒烟测试
-node src/server.js             # 本地起服务
-```
-
-```
-src/
-  server.js            node:http ↔ Request/Response 桥接、cron 调度接线
-  app.js               路由外壳：/cron、/api/*、各平台命名空间
-  config.js            环境变量校验
-  kv.js / kvscope.js   文件版 KV + 按平台前缀隔离
-  scheduler.js         5 段 cron 解析与调度
-  notify.js            Telegram / QQ / 飞书通知（provider 注册表）
-  console.js           单文件控制台页面
-  platforms/
-    trae.js workbuddy.js qoder.js minimax.js
-```
-
-各平台模块保持了 Cloudflare Worker 的 `fetch(request, env, ctx)` / `scheduled(event, env, ctx)` 签名，所以从上游同步改动时只需要替换文件内容，不用改调用方式。
-
----
-
-## 八、说明
+## 安全与免责声明
 
 **安全**：令牌在数据文件里是 AES-256-GCM 密文（每条记录独立 salt + IV，密钥由 `MASTER_KEY` 经 HKDF 派生）；接口不返回任何令牌；登录密码和账号令牌分离，泄露密码不等于丢号。边界是：令牌在进程内存里必然有一刻是明文。公网暴露时请套一层 HTTPS 反代（Caddy / Nginx），并考虑加 IP 白名单。
 
-**限制**：四个平台的接口都是逆向得到的，客户端升级可能需要跟进适配；只做签到，没做成长期任务/兑换那套；扫码依赖官方登录页。
+**限制**：四个平台的接口都是逆向得到的，客户端升级可能需要跟进适配；只做签到，没做成长任务/兑换那套；扫码依赖官方登录页。
 
-**风险**：本项目为非官方工具，Trae、WorkBuddy、Qoder、MiniMax Code 使用风险自负。建议只给自己的账号用，多账号大规模刷积分更容易触发风控。
+**风险**：本项目为非官方工具，与 Trae、WorkBuddy、Qoder、MiniMax Code 官方无关。使用风险自负，建议只给自己的账号用；多账号大规模刷积分更容易触发风控。
+
+## License
+
+[MIT](LICENSE) © 2026 [KaraBilly](https://github.com/KaraBilly)

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # 一条命令把签到服务发到远端主机：同步代码 → 准备 .env → 构建启动 → 健康检查。
-# 用法：./deploy.sh        （或 npm run deploy）
-# 可覆盖：DEPLOY_HOST=kdr DEPLOY_DIR=daily-checkin PORT=8787 ./deploy.sh
+# 用法：DEPLOY_HOST=my-server ./deploy.sh        （或 npm run deploy）
+# 可覆盖：DEPLOY_DIR=apps/checkin PORT=9000 DEPLOY_HOST=my-server ./deploy.sh
 
 set -euo pipefail
 
-HOST="${DEPLOY_HOST:-kdr}"
+HOST="${DEPLOY_HOST:-}"
 DIR="${DEPLOY_DIR:-daily-checkin}"
 PORT="${PORT:-8787}"
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -16,6 +16,8 @@ fail() {
   printf '\033[31m✗\033[0m %s\n' "$*" >&2
   exit 1
 }
+
+[ -n "$HOST" ] || fail "必须设置 DEPLOY_HOST（SSH 别名或 user@host），例如 DEPLOY_HOST=my-server ./deploy.sh"
 
 for bin in ssh rsync; do
   command -v "$bin" >/dev/null || fail "本机缺少 $bin"
@@ -86,4 +88,4 @@ printf '\n\033[32m✓\033[0m 部署完成\n'
 printf '  控制台      http://%s:%s/\n' "${IP:-$HOST}" "$PORT"
 printf '  登录密码    ssh %s "grep ^ADMIN_TOKEN ~/%s/.env"\n' "$HOST" "$DIR"
 printf '  看日志      ssh %s "docker logs -f %s"\n' "$HOST" "$CONTAINER"
-printf '  定时签到    每天 %s（TZ=Asia/Shanghai，改远端 ~/%s/.env 后 ./deploy.sh 生效）\n' "08:10" "$DIR"
+printf '  定时签到    按远端 ~/%s/.env 的 CRON_SCHEDULE / TZ（改动后重新 ./deploy.sh 生效）\n' "$DIR"
