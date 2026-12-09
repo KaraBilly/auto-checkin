@@ -5,30 +5,28 @@
  * 深色 + 柠檬绿配色：一套按钮、一套卡片、一条细线。
  */
 
-const BUILD = '2026-11-02';
+const BUILD = '2026-12-09';
 
 const PAGE = `<!DOCTYPE html>
-<html lang="zh-CN" data-type="software" data-radius="sharp" data-buttons="solid" data-motion>
+<html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>签到控制台：Trae、WorkBuddy、Qoder、MiniMax Code 每日签到</title>
 <meta name="description" content="自托管的每日签到控制台，Trae、WorkBuddy、Qoder、MiniMax Code 四个平台的账号、定时和通知都在这一页管理。">
-<meta name="page-type" content="software">
-<meta name="site-kind" content="software">
-<meta name="theme-color" content="#0f0f0f">
-<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#f6f7f9">
+<meta name="color-scheme" content="light">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='3' fill='%23dafa9c'/%3E%3Ctext x='12' y='17' text-anchor='middle' font-size='14' font-weight='600' fill='%230f0f0f' font-family='PingFang SC,Microsoft YaHei,sans-serif'%3E%E7%AD%BE%3C/text%3E%3C/svg%3E">
 <style>
   :root{
-    color-scheme:dark;
-    /* 配色：近黑底 + 柠檬绿强调色 */
-    --bg:#0f0f0f;--surface:#1a1a1a;--ink:#ffffff;--muted:#8f8f8f;
-    --accent:#dafa9c;--accent-ink:#0f0f0f;--action:#dafa9c;--action-ink:#0f0f0f;
-    --line:rgba(255,255,255,.11);--line-strong:rgba(255,255,255,.20);
-    --action-hover:#bad485;--action-press:#a5bd77;
-    --fill-hover:#1d1d1d;--fill-press:#313131;
-    --state-ok:#dafa9c;--state-warn:#f0b429;--state-bad:#ff6b5e;
+    color-scheme:light;
+    /* 配色：浅灰底 + 白卡片 + 柠檬绿强调色 */
+    --bg:#f6f7f9;--surface:#ffffff;--ink:#101418;--muted:#5e6a78;
+    --accent:#dafa9c;--accent-ink:#101418;--action:#dafa9c;--action-ink:#101418;
+    --line:rgba(16,20,24,.10);--line-strong:rgba(16,20,24,.22);
+    --action-hover:#c8e684;--action-press:#bcdd76;
+    --fill-hover:#eef1f4;--fill-press:#e2e6ea;
+    --state-ok:#4c9a4c;--state-warn:#c98a00;--state-bad:#d64545;
     --s-1:4px;--s-2:8px;--s-3:12px;--s-4:16px;--s-5:24px;--s-6:32px;--s-7:48px;--s-8:64px;
     --t-label:13px;--t-small:14px;--t-body:16px;--t-card:18px;--t-h3:24px;
     --r-sm:4px;--r-md:6px;--r-lg:8px;--r-btn:4px;
@@ -64,7 +62,7 @@ const PAGE = `<!DOCTYPE html>
   .btn--primary:hover{background:var(--action-hover)}
   .btn--primary:active{background:var(--action-press)}
   .btn--secondary{background:var(--bg);border-color:var(--line-strong);color:var(--ink)}
-  .btn--secondary:hover{background:var(--fill-hover);border-color:rgba(255,255,255,.35)}
+  .btn--secondary:hover{background:var(--fill-hover);border-color:rgba(16,20,24,.35)}
   .btn--secondary:active{background:var(--fill-press)}
   .btn:active{transform:translateY(1px) scale(.985)}
   @media (hover:hover) and (pointer:fine){ .btn:hover{transform:translateY(-1px)} }
@@ -79,7 +77,7 @@ const PAGE = `<!DOCTYPE html>
     border:1px solid var(--line-strong);border-radius:var(--r-sm);background:var(--bg);color:var(--ink);
     outline:none;transition:border-color 140ms var(--ease),box-shadow 140ms var(--ease)}
   input::placeholder{color:var(--muted)}
-  input:focus{border-color:var(--action);box-shadow:0 0 0 3px rgba(218,250,156,.18)}
+  input:focus{border-color:var(--action);box-shadow:0 0 0 3px rgba(140,170,70,.30)}
   .field{display:grid;gap:var(--s-2)}
   .field label{font-size:var(--t-small);font-weight:500}
 
@@ -123,7 +121,7 @@ const PAGE = `<!DOCTYPE html>
   .note{margin:var(--s-3) 0 0;color:var(--muted);font-size:var(--t-label)}
   .err{margin:var(--s-3) 0 0;color:var(--state-bad);font-size:var(--t-small);white-space:pre-wrap}
   .empty{padding:var(--s-5) 0;font-size:var(--t-body)}
-  code{font-family:var(--font-mono);font-size:var(--t-small);background:rgba(255,255,255,.06);
+  code{font-family:var(--font-mono);font-size:var(--t-small);background:rgba(16,20,24,.06);
     padding:2px 6px;border-radius:var(--r-sm)}
 
   /* ---------- 账号列表 ---------- */
@@ -134,7 +132,7 @@ const PAGE = `<!DOCTYPE html>
   .list td{padding:var(--s-3);border-bottom:1px solid var(--line);vertical-align:middle}
   .list tbody tr:last-child td{border-bottom:0}
   .list tbody tr{transition:background-color var(--m-out) var(--ease)}
-  .list tbody tr:hover{background:rgba(255,255,255,.03)}
+  .list tbody tr:hover{background:rgba(16,20,24,.04)}
   .list td:first-child{font-weight:500}
   .list td.labcell{white-space:nowrap}
   .list .lab-wrap{display:inline-flex;align-items:center;gap:var(--s-2);min-width:0;max-width:100%}
@@ -146,7 +144,7 @@ const PAGE = `<!DOCTYPE html>
   .list .pen{width:var(--btn-h-sm);padding:0}
   .list .pen svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
   .list .lab-edit{height:var(--btn-h-sm);width:auto;min-width:140px;max-width:220px;padding:0 var(--s-2);
-    font-weight:500;font-size:var(--t-body);border-color:var(--action);box-shadow:0 0 0 3px rgba(218,250,156,.18)}
+    font-weight:500;font-size:var(--t-body);border-color:var(--action);box-shadow:0 0 0 3px rgba(140,170,70,.30)}
   .list .num{font-variant-numeric:tabular-nums;white-space:nowrap}
   .list .time{color:var(--muted);font-size:var(--t-small);font-variant-numeric:tabular-nums;white-space:nowrap}
   .list td.ops{white-space:nowrap}
@@ -156,7 +154,7 @@ const PAGE = `<!DOCTYPE html>
   .list .msg{margin-top:var(--s-1);color:var(--muted);font-size:var(--t-small)}
 
   .tag{display:inline-flex;align-items:center;gap:var(--s-2);padding:3px 8px;border-radius:var(--r-sm);
-    background:rgba(255,255,255,.06);color:var(--ink);font:500 var(--t-label)/1.4 var(--font-text);white-space:nowrap}
+    background:rgba(16,20,24,.06);color:var(--ink);font:500 var(--t-label)/1.4 var(--font-text);white-space:nowrap}
   .tag::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--muted);flex:none}
   .t-ok::before{background:var(--state-ok)}
   .t-warn::before{background:var(--state-warn)}
@@ -168,7 +166,7 @@ const PAGE = `<!DOCTYPE html>
   .pass-box .code{font-family:var(--font-mono);font-size:var(--t-card);letter-spacing:.04em}
 
   /* ---------- 通知设置弹窗 ---------- */
-  .nv-mask{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.66);display:flex;align-items:center;
+  .nv-mask{position:fixed;inset:0;z-index:60;background:rgba(16,20,24,.40);display:flex;align-items:center;
     justify-content:center;padding:var(--s-5)}
   .nv-card{width:min(560px,100%);max-height:min(88vh,820px);display:flex;flex-direction:column;
     background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--r-lg);overflow:hidden}
@@ -177,14 +175,12 @@ const PAGE = `<!DOCTYPE html>
   .nv-head h3{font:500 var(--t-card)/1.3 var(--font-text)}
   .nv-x{width:var(--btn-h-sm);padding:0;font-size:var(--t-card);line-height:1}
   .nv-body{padding:var(--s-2) var(--s-5) var(--s-4);overflow:auto}
-  .nv-sec{padding:var(--s-4) 0;border-bottom:1px solid var(--line)}
-  .nv-sec:last-child{border-bottom:0}
-  .nv-h{display:flex;align-items:center;gap:var(--s-2);margin-bottom:var(--s-3);
+  .nv-h{display:flex;align-items:center;gap:var(--s-2);margin:var(--s-3) 0;
     font:500 var(--t-body)/1.3 var(--font-text);cursor:pointer}
   .nv-h input{appearance:none;-webkit-appearance:none;flex:none;width:18px;height:18px;margin:0;padding:0;
     border:1px solid var(--line-strong);border-radius:var(--r-sm);background:var(--bg);cursor:pointer;
     transition:background-color var(--m-out) var(--ease),border-color var(--m-out) var(--ease)}
-  .nv-h input:hover{border-color:rgba(255,255,255,.4)}
+  .nv-h input:hover{border-color:rgba(16,20,24,.45)}
   .nv-h input:checked{border-color:var(--action);background:var(--action)
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.6 8.4l3 3 5.8-6.4' fill='none' stroke='%230f0f0f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
     center/14px no-repeat}
@@ -1158,44 +1154,75 @@ $('#pwd').onkeydown = function(e){ if(e.key === 'Enter') login($('#pwd').value);
 
 /* ---------------- 通知设置 ---------------- */
 var nvProviders = [];
+var nvCur = '';
+var nvForm = {};
 
-function nvSectionHtml(p){
-  var fields = p.fields.map(function(f){
+/* 把当前渠道表单里的值收进 nvForm，切换渠道 / 保存前调用 */
+function nvFlush(){
+  if(!nvCur) return;
+  var p = nvProviders.find(function(x){ return x.key === nvCur; });
+  if(!p) return;
+  var f = nvForm[nvCur] = nvForm[nvCur] || {};
+  f.enabled = $('#nvEnabled').checked;
+  p.fields.forEach(function(fd){ f[fd.id] = $('#nv-f-' + fd.id).value.trim(); });
+}
+
+function nvHelperHtml(){
+  return '<p class="nv-tip"><b>怎么拿</b>：本机终端跑下面两条，然后给机器人发条私聊消息，它会直接打印 OpenID。</p>'
+    + '<div class="nv-os" id="qqHelperOs">'
+    + '<button type="button" class="btn btn--secondary btn--sm on" data-os="win">Windows</button>'
+    + '<button type="button" class="btn btn--secondary btn--sm" data-os="mac">macOS / Linux</button>'
+    + '</div>'
+    + '<div class="nv-cmd"><code id="qqHelperCmd">curl.exe -O {origin}/qq/openid-helper.mjs</code>'
+    + '<button type="button" class="btn btn--secondary btn--sm" data-copy="qqHelperCmd">复制</button></div>'
+    + '<div class="nv-cmd"><code id="qqHelperRun">node openid-helper.mjs AppID AppSecret</code>'
+    + '<button type="button" class="btn btn--secondary btn--sm" data-copy="qqHelperRun">复制</button></div>'
+    + '<p class="nv-tip" id="qqHelperNote">两条<b>分开执行</b>（PowerShell 5 不认 &amp;&amp;）。第二条里的 AppID / AppSecret 换成上面填的值；跑起来后 60 秒内给机器人发条私聊，终端会打印 <code>user_openid</code>。</p>';
+}
+
+/* 只渲染当前选中渠道的表单 */
+/* 下拉选项里同步「已启用」标记 */
+function nvSyncLabels(){
+  var sel = $('#nvChannel');
+  if(!sel) return;
+  sel.querySelectorAll('option').forEach(function(o){
+    var p = nvProviders.find(function(x){ return x.key === o.value; });
+    var f = nvForm[o.value] || {};
+    if(p) o.textContent = p.name + (f.enabled === false ? '' : ' · 已启用');
+  });
+}
+
+function nvRenderChannel(){
+  var p = nvProviders.find(function(x){ return x.key === nvCur; });
+  if(!p) return;
+  var f = nvForm[nvCur] = nvForm[nvCur] || {};
+  $('#nvEnabled').checked = f.enabled !== false;
+  $('#nvFields').innerHTML = p.fields.map(function(fd){
     return '<div class="nv-field">'
-      + '<label for="nv-' + p.key + '-' + f.id + '">' + esc(f.label) + '</label>'
-      + '<input id="nv-' + p.key + '-' + f.id + '" placeholder="' + esc(f.placeholder) + '" autocomplete="off">'
+      + '<label for="nv-f-' + fd.id + '">' + esc(fd.label) + '</label>'
+      + '<input id="nv-f-' + fd.id + '" placeholder="' + esc(fd.placeholder) + '" autocomplete="off" value="' + esc(f[fd.id] || '') + '">'
       + '</div>';
   }).join('');
-  var helper = p.helper
-    ? '<p class="nv-tip"><b>怎么拿</b>：本机终端跑下面两条，然后给机器人发条私聊消息，它会直接打印 OpenID。</p>'
-      + '<div class="nv-os" id="qqHelperOs">'
-      + '<button type="button" class="btn btn--secondary btn--sm on" data-os="win">Windows</button>'
-      + '<button type="button" class="btn btn--secondary btn--sm" data-os="mac">macOS / Linux</button>'
-      + '</div>'
-      + '<div class="nv-cmd"><code id="qqHelperCmd">curl.exe -O {origin}/qq/openid-helper.mjs</code>'
-      + '<button type="button" class="btn btn--secondary btn--sm" data-copy="qqHelperCmd">复制</button></div>'
-      + '<div class="nv-cmd"><code id="qqHelperRun">node openid-helper.mjs AppID AppSecret</code>'
-      + '<button type="button" class="btn btn--secondary btn--sm" data-copy="qqHelperRun">复制</button></div>'
-      + '<p class="nv-tip" id="qqHelperNote">两条<b>分开执行</b>（PowerShell 5 不认 &amp;&amp;）。第二条里的 AppID / AppSecret 换成上面填的值；跑起来后 60 秒内给机器人发条私聊，终端会打印 <code>user_openid</code>。</p>'
-    : '';
-  return '<section class="nv-sec">'
-    + '<label class="nv-h"><input type="checkbox" id="nv-on-' + esc(p.key) + '"> ' + esc(p.name) + '</label>'
-    + '<div class="nv-grid">' + fields + '</div>'
-    + (p.tip ? '<p class="nv-tip">' + p.tip + '</p>' : '')
-    + helper
-    + '</section>';
+  $('#nvTip').innerHTML = p.tip || '';
+  $('#nvHelper').innerHTML = p.helper ? nvHelperHtml() : '';
+  nvSyncLabels();
+  if(window.nvAfterRender) window.nvAfterRender();
 }
 
 function nvRender(data){
   nvProviders = data.providers || [];
-  $('#nvBody').innerHTML = nvProviders.map(nvSectionHtml).join('');
+  nvForm = {};
   nvProviders.forEach(function(p){
-    $('#nv-on-' + p.key).checked = p.enabled !== false;
-    p.fields.forEach(function(f){
-      $('#nv-' + p.key + '-' + f.id).value = f.value || '';
-    });
+    var f = nvForm[p.key] = { enabled: p.enabled !== false };
+    p.fields.forEach(function(fd){ f[fd.id] = fd.value || ''; });
   });
-  if(window.nvAfterRender) window.nvAfterRender();
+  var sel = $('#nvChannel');
+  sel.innerHTML = nvProviders.map(function(p){
+    return '<option value="' + esc(p.key) + '">' + esc(p.name) + (p.enabled === false ? '' : ' · 已启用') + '</option>';
+  }).join('');
+  if(!nvCur || !nvProviders.some(function(p){ return p.key === nvCur; })) nvCur = nvProviders.length ? nvProviders[0].key : '';
+  sel.value = nvCur;
+  nvRenderChannel();
 }
 
 function nvOpen(){
@@ -1210,12 +1237,12 @@ function nvOpen(){
 }
 
 function nvPayload(){
+  nvFlush();
   var out = {};
   nvProviders.forEach(function(p){
-    var cfg = { enabled: $('#nv-on-' + p.key).checked };
-    p.fields.forEach(function(f){
-      cfg[f.id] = $('#nv-' + p.key + '-' + f.id).value.trim();
-    });
+    var f = nvForm[p.key] || {};
+    var cfg = { enabled: f.enabled !== false };
+    p.fields.forEach(function(fd){ cfg[fd.id] = f[fd.id] || ''; });
     out[p.key] = cfg;
   });
   return out;
@@ -1286,7 +1313,16 @@ if(saved) login(saved);
         <h3 id="nvTitle">签到结果通知</h3>
         <button type="button" class="btn btn--secondary nv-x" id="nvClose" aria-label="关闭通知设置">×</button>
       </div>
-      <div class="nv-body" id="nvBody"></div>
+      <div class="nv-body">
+        <div class="nv-field">
+          <label for="nvChannel">通知渠道</label>
+          <select id="nvChannel" autocomplete="off"></select>
+        </div>
+        <label class="nv-h"><input type="checkbox" id="nvEnabled"> 启用这个渠道</label>
+        <div class="nv-grid" id="nvFields"></div>
+        <p class="nv-tip" id="nvTip"></p>
+        <div id="nvHelper"></div>
+      </div>
       <div class="nv-foot">
         <span class="nv-msg" id="nvMsg"></span>
         <button type="button" class="btn btn--secondary" id="nvTest">发测试消息</button>
@@ -1341,15 +1377,18 @@ if(saved) login(saved);
     }
   };
 
-  /* 弹窗内容是按 provider 动态渲染的，每次渲染完重新绑一遍动态节点 */
+  /* 弹窗内容按选中的渠道动态渲染，每次渲染完重新绑一遍动态节点 */
   window.nvAfterRender = function(){
     window.renderHelperCmds();
     var osBox = document.getElementById('qqHelperOs');
     if(osBox) osBox.querySelectorAll('button').forEach(function(b){
       b.onclick = function(){ helperOs = b.dataset.os; window.renderHelperCmds(); };
     });
-    document.querySelectorAll('#nvBody [data-copy]').forEach(bindCopyBtn);
+    document.querySelectorAll('#nvHelper [data-copy]').forEach(bindCopyBtn);
   };
+
+  var chSel = document.getElementById('nvChannel');
+  if(chSel) chSel.onchange = function(){ nvFlush(); nvCur = chSel.value; nvRenderChannel(); };
 
   var open = document.getElementById('notifyOpen');
   if(open) open.onclick = nvOpen;
@@ -1400,6 +1439,7 @@ if(saved) login(saved);
     saveBtn.disabled = true;
     document.getElementById('nvMsg').textContent = '保存中…';
     nvSave().then(function(d){
+      nvSyncLabels();
       document.getElementById('nvMsg').textContent = d.channels && d.channels.length
         ? '已保存，启用：' + d.channels.join(' / ')
         : '已保存，但还没有填完整启用的渠道';
