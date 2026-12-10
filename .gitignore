@@ -7,3 +7,4 @@ data/
 .taste-skill/
 wrangler.toml
 .wrangler/
+DEPLOY.local.md
