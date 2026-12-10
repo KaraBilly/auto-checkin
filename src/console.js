@@ -5,7 +5,7 @@
  * 深色 + 柠檬绿配色：一套按钮、一套卡片、一条细线。
  */
 
-const BUILD = '2026-12-09';
+const BUILD = '2026-12-10';
 
 const PAGE = `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -78,6 +78,7 @@ const PAGE = `<!DOCTYPE html>
     outline:none;transition:border-color 140ms var(--ease),box-shadow 140ms var(--ease)}
   input::placeholder{color:var(--muted)}
   input:focus{border-color:var(--action);box-shadow:0 0 0 3px rgba(140,170,70,.30)}
+  input:disabled{opacity:.45;cursor:not-allowed}
   .field{display:grid;gap:var(--s-2)}
   .field label{font-size:var(--t-small);font-weight:500}
 
@@ -279,9 +280,9 @@ const PAGE = `<!DOCTYPE html>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5C5.73.5.9 5.34.9 11.6c0 4.91 3.17 9.07 7.57 10.53.55.1.75-.24.75-.53 0-.26-.01-1.13-.02-2.05-3.08.67-3.73-1.31-3.73-1.31-.5-1.28-1.23-1.62-1.23-1.62-1-.69.08-.67.08-.67 1.11.08 1.7 1.14 1.7 1.14.98 1.69 2.58 1.2 3.21.92.1-.72.39-1.21.7-1.48-2.46-.28-5.05-1.23-5.05-5.48 0-1.21.43-2.2 1.14-2.98-.12-.28-.5-1.41.11-2.94 0 0 .93-.3 3.05 1.14a10.5 10.5 0 0 1 5.56 0c2.11-1.44 3.04-1.14 3.04-1.14.61 1.53.23 2.66.11 2.94.71.78 1.14 1.77 1.14 2.98 0 4.26-2.6 5.19-5.07 5.47.4.34.75 1.01.75 2.04 0 1.48-.01 2.68-.01 3.04 0 .29.19.64.76.53 4.4-1.46 7.56-5.62 7.56-10.53C23.1 5.34 18.27.5 12 .5z"/></svg>
           <span>GitHub 仓库</span>
         </a>
-        <button type="button" class="btn btn--secondary" id="scheduleOpen">设置签到时间</button>
+        <button type="button" class="btn btn--secondary" id="scheduleOpen">自动签到</button>
         <button type="button" class="btn btn--secondary" id="notifyOpen">通知设置</button>
-        <button type="button" class="btn btn--secondary" id="runAll">签到全部账号</button>
+        <button type="button" class="btn btn--primary" id="runAll">签到全部账号</button>
       </div>
     </header>
 
@@ -1273,27 +1274,35 @@ function setOpen(){
   $('#setMsg').textContent = '';
   $('#setFrom').textContent = '';
   api('/api/settings').then(function(s){
+    var on = s.auto !== false;
+    $('#setEnabled').checked = on;
     $('#setTime').value = s.time || '';
-    $('#setTip').textContent = '到点自动把四个平台的全部账号签一遍，结果发到「通知设置」里配置的渠道。时区 ' + s.timezone + '，保存后立即生效，重启服务也不会丢。';
-    $('#setFrom').textContent = s.fromPage
-      ? '当前以页面设置为准。'
-      : (s.time
-        ? '当前生效时间来自环境变量 CRON_SCHEDULE，保存后以页面设置为准。'
-        : '当前由环境变量 CRON_SCHEDULE 控制（不是每天单次的形式），保存后以页面设置为准。');
+    $('#setTime').disabled = !on;
+    $('#setTip').textContent = '到点自动把四个平台的全部账号签一遍，结果发到「通知设置」里配置的渠道。时区 ' + s.timezone + '，保存后立即生效，重启服务也不会丢。关掉开关后不再自动签到，顶栏「签到全部账号」仍可手动用。';
+    $('#setFrom').textContent = !on
+      ? '自动签到已关闭。'
+      : (s.fromPage
+        ? '当前以页面设置为准。'
+        : (s.time
+          ? '当前生效时间来自环境变量 CRON_SCHEDULE，保存后以页面设置为准。'
+          : '当前由环境变量 CRON_SCHEDULE 控制（不是每天单次的形式），保存后以页面设置为准。'));
   }).catch(function(e){
     $('#setMsg').textContent = String(e.message || e);
   });
 }
 
 function setSave(){
+  var on = $('#setEnabled').checked;
   var v = $('#setTime').value;
-  if(!v){ $('#setMsg').textContent = '先选一个时间。'; return; }
+  if(on && !v){ $('#setMsg').textContent = '先选一个时间。'; return; }
   var b = $('#setSave');
   b.disabled = true;
   $('#setMsg').textContent = '保存中…';
-  api('/api/settings', { method:'POST', body: JSON.stringify({ time: v }) })
+  api('/api/settings', { method:'POST', body: JSON.stringify({ time: on ? v : '', auto: on }) })
     .then(function(d){
-      $('#setMsg').textContent = '已保存：每天 ' + d.time + ' 自动签到（' + d.timezone + '）。';
+      $('#setMsg').textContent = d.auto
+        ? '已保存：每天 ' + d.time + ' 自动签到（' + d.timezone + '）。'
+        : '已保存：自动签到已关闭，定时任务不会再跑；想签就点顶栏「签到全部账号」。';
       $('#setFrom').textContent = '当前以页面设置为准。';
     })
     .catch(function(e){
@@ -1347,14 +1356,15 @@ if(saved) login(saved);
     </div>
   </div>
 
-  <!-- 自动签到时间 -->
+  <!-- 自动签到 -->
   <div class="nv-mask" id="setModal" role="dialog" aria-modal="true" aria-labelledby="setTitle" hidden>
     <div class="nv-card">
       <div class="nv-head">
-        <h3 id="setTitle">自动签到时间</h3>
-        <button type="button" class="btn btn--secondary nv-x" id="setClose" aria-label="关闭时间设置">×</button>
+        <h3 id="setTitle">自动签到</h3>
+        <button type="button" class="btn btn--secondary nv-x" id="setClose" aria-label="关闭自动签到设置">×</button>
       </div>
       <div class="nv-body">
+        <label class="nv-h"><input type="checkbox" id="setEnabled"> 启用自动签到</label>
         <div class="nv-field">
           <label for="setTime">每天几点签到</label>
           <input type="time" id="setTime" autocomplete="off">
@@ -1364,7 +1374,7 @@ if(saved) login(saved);
       </div>
       <div class="nv-foot">
         <span class="nv-msg" id="setMsg"></span>
-        <button type="button" class="btn btn--primary" id="setSave">保存签到时间</button>
+        <button type="button" class="btn btn--primary" id="setSave">保存</button>
       </div>
     </div>
   </div>
@@ -1420,6 +1430,11 @@ if(saved) login(saved);
 
   var setSaveBtn = document.getElementById('setSave');
   if(setSaveBtn) setSaveBtn.onclick = setSave;
+
+  var setEnabledBox = document.getElementById('setEnabled');
+  if(setEnabledBox) setEnabledBox.onchange = function(){
+    document.getElementById('setTime').disabled = !this.checked;
+  };
 
   var close = document.getElementById('nvClose');
   if(close) close.onclick = function(){ document.getElementById('nvModal').hidden = true; };

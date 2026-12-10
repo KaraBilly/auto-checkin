@@ -21,7 +21,7 @@ import Qoder from './platforms/qoder.js';
 import Minimax from './platforms/minimax.js';
 import { kvFor } from './kvscope.js';
 import { PAGE } from './console.js';
-import { cronFromTime, loadCronSetting, saveCronSetting, timeFromCron } from './settings.js';
+import { cronFromTime, loadAutoEnabled, loadCronSetting, saveAutoEnabled, saveCronSetting, timeFromCron } from './settings.js';
 import {
   PROVIDERS,
   QQ_OPENID_HELPER,
@@ -192,6 +192,9 @@ export default {
       if (path === '/cron') {
         const c = requireCron(request, env);
         if (!c.ok) return c.res;
+        if ((await loadAutoEnabled(env)) === '0') {
+          return json({ skipped: true, reason: '自动签到已关闭' });
+        }
         return json(await runAll(env, url.origin, false));
       }
 
@@ -220,17 +223,19 @@ export default {
         });
       }
 
-      // 自动签到时间：读当前生效值 / 保存（保存后热更新调度器，重启也保持）
+      // 自动签到：读当前生效值（时间 + 开关）/ 保存（保存后热更新调度器，重启也保持）
       if (path === '/api/settings' && method === 'GET') {
         const a = requireAdmin(request, env);
         if (!a.ok) return a.res;
         const saved = await loadCronSetting(env);
+        const autoSaved = await loadAutoEnabled(env);
         const raw = saved || String(env.CRON_SCHEDULE || '').trim() || '10 8 * * *';
         return json({
           timezone: env.TZ || 'Asia/Shanghai',
           time: timeFromCron(raw),
           cron: raw,
           fromPage: !!saved,
+          auto: autoSaved !== '0',
         });
       }
 
@@ -238,15 +243,24 @@ export default {
         const a = requireAdmin(request, env);
         if (!a.ok) return a.res;
         const body = await request.json().catch(() => ({}));
-        let cron;
-        try {
-          cron = cronFromTime(body.time);
-        } catch (err) {
-          return json({ error: err.message || String(err) }, 400);
+        const auto = body.auto !== false;
+        let cron = null;
+        if (body.time) {
+          try {
+            cron = cronFromTime(body.time);
+          } catch (err) {
+            return json({ error: err.message || String(err) }, 400);
+          }
+        } else if (auto) {
+          return json({ error: '先选一个时间。' }, 400);
         }
-        await saveCronSetting(env, cron);
-        await env.SCHEDULER?.update?.([cron]);
-        return json({ ok: true, cron, time: timeFromCron(cron), timezone: env.TZ || 'Asia/Shanghai' });
+        if (cron) await saveCronSetting(env, cron);
+        await saveAutoEnabled(env, auto);
+        const saved = await loadCronSetting(env);
+        const raw = saved || String(env.CRON_SCHEDULE || '').trim() || '10 8 * * *';
+        // 关掉就把调度清空，开了按当前生效时间排；Worker 上没有内置调度器，这一步是空操作
+        await env.SCHEDULER?.update?.(auto ? [raw] : []);
+        return json({ ok: true, auto, cron: raw, time: timeFromCron(raw), timezone: env.TZ || 'Asia/Shanghai' });
       }
 
       // 通知配置：读（脱敏）/ 写
@@ -307,8 +321,9 @@ export default {
     }
   },
 
-  /** 定时任务到点自动跑：四个平台依次签到，互不影响 */
+  /** 定时任务到点自动跑：四个平台依次签到，互不影响；页面开关关掉时直接跳过 */
   async scheduled(event, env, ctx) {
+    if ((await loadAutoEnabled(env)) === '0') return;
     ctx.waitUntil(
       (async () => {
         const pending = [];

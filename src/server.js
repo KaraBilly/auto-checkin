@@ -9,7 +9,7 @@ import { createServer } from 'node:http';
 import { loadConfig } from './config.js';
 import { FileKV } from './kv.js';
 import { Scheduler } from './scheduler.js';
-import { loadCronSetting } from './settings.js';
+import { loadAutoEnabled, loadCronSetting } from './settings.js';
 import app, { runAll } from './app.js';
 
 const MAX_BODY = 1024 * 1024;
@@ -21,9 +21,10 @@ const kv = new FileKV(cfg.kvFile);
 await kv.ready();
 const runtimeEnv = { ...env, KV: kv };
 
-// 页面保存过时间就以它为准，否则用环境变量
+// 页面保存过时间就以它为准，否则用环境变量；页面开关关掉自动签到就整段清空
 const savedCron = await loadCronSetting(runtimeEnv);
-const schedules = savedCron ? [savedCron] : cfg.schedules;
+const autoEnabled = (await loadAutoEnabled(runtimeEnv)) !== '0';
+const schedules = autoEnabled ? (savedCron ? [savedCron] : cfg.schedules) : [];
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -134,9 +135,16 @@ runtimeEnv.SCHEDULER = { timezone: cfg.timezone, update: (list) => scheduler.set
 server.listen(cfg.port, cfg.host, () => {
   console.log(`签到服务已启动：http://${cfg.host === '0.0.0.0' ? 'localhost' : cfg.host}:${cfg.port}`);
   console.log(`数据目录：${cfg.dataDir}`);
-  console.log(`时区：${cfg.timezone}，定时：${schedules.join(' | ')}${savedCron ? '（来自页面设置）' : ''}`);
+  console.log(
+    `时区：${cfg.timezone}，定时：${
+      autoEnabled
+        ? schedules.join(' | ') + (savedCron ? '（来自页面设置）' : '')
+        : '自动签到已关闭（页面开关）'
+    }`
+  );
   scheduler.start();
-  if (cfg.runOnStart) runScheduled('启动补签');
+  if (cfg.runOnStart && autoEnabled) runScheduled('启动补签');
+  else if (cfg.runOnStart) console.log('[cron] 自动签到已关闭，跳过启动补签');
 });
 
 for (const signal of ['SIGINT', 'SIGTERM']) {

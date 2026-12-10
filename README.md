@@ -107,6 +107,7 @@ ssh my-server "cp ~/daily-checkin/data/kv.json ~/kv-backup.json" # 备份（密�
 注意事项：
 
 - 定时来自 `wrangler.toml` 的 `[triggers] crons`（**UTC 时间**，`10 0 * * *` = 北京时间 08:10）；`CRON_SCHEDULE` / `RUN_ON_START` / `PORT` / `HOST` / `DATA_DIR` 是自托管专属，在 Worker 上不生效
+- 控制台「自动签到」的开关和时间存在 KV 里，Worker 上同样生效：关掉后 Cron Triggers 到点也不会执行签到
 - 数据存在 KV 命名空间（绑定名 `KV`），同样用 `MASTER_KEY` 加密；免费版每天 1000 次写 / 10 万次读，几个账号的日常签到绰绰有余
 - 配置里已开 `nodejs_compat`（MiniMax 适配层用到 `node:crypto` 的 md5）
 - 也可以照旧用外部定时器打 `POST /cron`（带 `X-Cron-Secret`）
@@ -160,7 +161,7 @@ ssh my-server "cp ~/daily-checkin/data/kv.json ~/kv-backup.json" # 备份（密�
 
 ### 控制台
 
-顶栏「今日已签」是四个平台合计；「全部签到」四个平台一起跑；标签页分别管理，标签上的数字是当日已签数。
+顶栏「今日已签」是四个平台合计；「全部签到」四个平台一起跑；「自动签到」设置每天定时的时间和总开关；标签页分别管理，标签上的数字是当日已签数。
 
 | 标签 | 含义 |
 | --- | --- |
@@ -180,7 +181,7 @@ ssh my-server "cp ~/daily-checkin/data/kv.json ~/kv-backup.json" # 备份（密�
 
 **内置调度（推荐）**：`CRON_SCHEDULE` 按 **`TZ` 时区**解释，默认 `10 8 * * *` 即每天 08:10（`TZ=Asia/Shanghai`）。多条用逗号分隔，例如 `10 8 * * *,30 12 * * *`。
 
-也可以在控制台右上角「设置签到时间」里选一个每天的时间：保存后立即生效（不用重启），存在数据文件里，此后以页面设置为准，环境变量 `CRON_SCHEDULE` 不再起作用。
+控制台右上角「自动签到」里可以选一个每天的时间，也可以把整个自动签到**关掉**：保存后立即生效（不用重启），存在数据文件里，此后以页面设置为准，环境变量 `CRON_SCHEDULE` 不再起作用。关闭后内置调度、`/cron` 入口和启动补签都不会再自动跑，顶栏「签到全部账号」等手动操作不受影响。时间不填、只关开关也可以保存，之后再打开开关时间还在。
 
 **外部定时器**：
 
@@ -231,8 +232,8 @@ MiniMax Code  ✅ 1/1
 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- |
 | `/` | — | 控制台页面 |
-| `POST /cron` | `X-Cron-Secret` / `?key=` | 触发一轮签到（四平台依次） |
-| `GET` `POST /api/settings` | admin | 自动签到时间读写（保存后热生效） |
+| `POST /cron` | `X-Cron-Secret` / `?key=` | 触发一轮签到（四平台依次）；自动签到关闭时返回 `{"skipped":true,"reason":"自动签到已关闭"}` |
+| `GET` `POST /api/settings` | admin | 自动签到开关与时间读写（保存后热生效） |
 | `GET` `POST /api/notify` | admin | 通知配置读写 |
 | `POST /api/notify/test` | admin | 按当前配置发测试通知 |
 | `POST /api/run-all` | admin | 四个平台一起签到（`?force=1` 强制） |

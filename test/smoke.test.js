@@ -138,31 +138,75 @@ test('MiniMax 管理接口：改名 / 删除的入参校验', async () => {
   });
 });
 
-test('自动签到时间设置：默认兜底、保存、格式校验', async () => {
+test('自动签到设置：默认开启、保存时间、开关关闭', async () => {
   await withEnv(async (env, kv) => {
     const first = await (await call(env, '/api/settings')).json();
     assert.equal(first.time, '08:10');
     assert.equal(first.fromPage, false);
+    assert.equal(first.auto, true);
 
     const bad = await call(env, '/api/settings', {
       method: 'POST',
-      body: JSON.stringify({ time: '25:00' }),
+      body: JSON.stringify({ time: '25:00', auto: true }),
       headers: { 'Content-Type': 'application/json' },
     });
     assert.equal(bad.status, 400);
 
+    // 开着但没给时间 → 拒绝
+    const noTime = await call(env, '/api/settings', {
+      method: 'POST',
+      body: JSON.stringify({ auto: true }),
+      headers: { 'Content-Type': 'application/json' },
+    });
+    assert.equal(noTime.status, 400);
+
     const ok = await call(env, '/api/settings', {
       method: 'POST',
-      body: JSON.stringify({ time: '23:05' }),
+      body: JSON.stringify({ time: '23:05', auto: true }),
       headers: { 'Content-Type': 'application/json' },
     });
     assert.equal(ok.status, 200);
-    assert.deepEqual(await ok.json(), { ok: true, cron: '05 23 * * *', time: '23:05', timezone: 'Asia/Shanghai' });
+    assert.deepEqual(await ok.json(), { ok: true, auto: true, cron: '05 23 * * *', time: '23:05', timezone: 'Asia/Shanghai' });
     assert.equal(await kv.get('settings:cron'), '05 23 * * *');
+    assert.equal(await kv.get('settings:auto'), '1');
+
+    // 关掉开关：不用给时间，之前的时间保留
+    const off = await call(env, '/api/settings', {
+      method: 'POST',
+      body: JSON.stringify({ auto: false }),
+      headers: { 'Content-Type': 'application/json' },
+    });
+    assert.equal(off.status, 200);
+    const offBody = await off.json();
+    assert.equal(offBody.auto, false);
+    assert.equal(offBody.time, '23:05');
+    assert.equal(await kv.get('settings:auto'), '0');
 
     const again = await (await call(env, '/api/settings')).json();
+    assert.equal(again.auto, false);
     assert.equal(again.time, '23:05');
     assert.equal(again.fromPage, true);
+
+    // 关着时 /cron 直接跳过，不跑签到
+    const cron = await app.fetch(
+      new Request('http://checkin.local/cron', { method: 'POST', headers: { 'X-Cron-Secret': 'test-cron' } }),
+      env,
+      { waitUntil() {} }
+    );
+    assert.equal(cron.status, 200);
+    assert.deepEqual(await cron.json(), { skipped: true, reason: '自动签到已关闭' });
+
+    // 重新打开即恢复
+    const on = await call(env, '/api/settings', {
+      method: 'POST',
+      body: JSON.stringify({ time: '06:30', auto: true }),
+      headers: { 'Content-Type': 'application/json' },
+    });
+    assert.equal(on.status, 200);
+    const onBody = await on.json();
+    assert.equal(onBody.auto, true);
+    assert.equal(onBody.time, '06:30');
+    assert.equal(await kv.get('settings:auto'), '1');
   });
 });
 
@@ -176,6 +220,10 @@ test('调度器热更新：换时间即生效，同计划不重复触发', () =>
   assert.equal(fired.length, 1);
   s.setSchedules(['30 9 * * *']);
   s.tick(new Date('2026-12-09T01:30:20Z'));
+  assert.equal(fired.length, 1);
+  // 关掉自动签到 = 清空计划，任何时刻都不再触发
+  s.setSchedules([]);
+  s.tick(new Date('2026-12-09T01:30:00Z'));
   assert.equal(fired.length, 1);
 });
 
