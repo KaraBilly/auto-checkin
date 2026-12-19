@@ -127,7 +127,7 @@ ssh my-server "cp ~/daily-checkin/data/kv.json ~/kv-backup.json" # 备份（密�
 | `TG_BOT_TOKEN` / `TG_CHAT_ID` | | — | Telegram 通知（也可在控制台填） |
 | `QQ_APP_ID` / `QQ_APP_SECRET` / `QQ_OPENID` / `QQ_SANDBOX` | | — | QQ 官方机器人通知 |
 | `FEISHU_WEBHOOK` / `FEISHU_SECRET` | | — | 飞书机器人通知 |
-| `QODER_MACHINE_TOKEN` / `QODER_MACHINE_CODE` / `QODER_MACHINE_TYPE` | | — | Qoder 设备通行证（UMID 三件套），可提升活动下发，见下文 |
+| `QODER_MACHINE_TOKEN` / `QODER_MACHINE_CODE` / `QODER_MACHINE_TYPE` | | — | Qoder 设备通行证（UMID 三件套），**国际版必需**，见下文 |
 | `MINIMAX_DESKTOP_VERSION` | | `0.8.7` | MiniMax Code 客户端版本号，接口升级后可跟着调 |
 
 ## 使用
@@ -153,7 +153,7 @@ ssh my-server "cp ~/daily-checkin/data/kv.json ~/kv-backup.json" # 备份（密�
 | 国内版 | `qoder.com.cn` | `openapi.qoder.com.cn` |
 | 国际版 | `qoder.com` | `openapi.qoder.sh` |
 
-> 国际版活动接口会按出口 IP 判地区，国内网络直连可能拿不到活动或需要代理；账号列表里会显示「国际版」小标。
+> 国际版必须配置 UMID 三件套（`QODER_MACHINE_TOKEN` / `QODER_MACHINE_CODE` / `QODER_MACHINE_TYPE`）：缺了它服务端不报错，只会静默退化成只下发营销卡，`claimable` 变 `false`，拿不到每日 credits。国内版目前更宽松，留空也能领。三件套取自本机 Qoder 客户端的 `~/.qoder/umid-cache.json`（或 `~/.qoder-cn/umid-cache.json`），三者必须配套，缺一个就不发；客户端重装或 UMID 轮换后需要同步更新。账号列表里会显示「国际版」小标。
 
 **MiniMax Code：设备码登录** —— 点「添加账号（国内版 / 国际版）」→ 页面显示一串授权码，并在新窗口打开官方授权页 → 登录并确认 → 本页自动保存账号。设备码约 5 分钟有效。
 

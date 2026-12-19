@@ -220,23 +220,18 @@ function authHeaders(at, region, extra) {
   return extra ? Object.assign(h, extra) : h;
 }
 
-/* 客户端伪装：活动列表会按「请求来自哪个客户端版本 / 哪台设备」决定下发哪些活动。
-   缺设备身份时服务端会静默退化成只给营销卡（VIEW_DETAILS），拿不到「每天领 credits」那条。 */
-// 客户端自报的版本号。服务端会按它决定下发哪些活动——版本太旧时只推营销活动、不给每日签到。
-// 实测客户端 0.4.8 能看到「每天领 100 Credits」，而 0.2.5 拿不到，所以这里跟客户端保持一致。
+/* 客户端自报的版本号与机型。实测服务端不按版本门控活动（0.4.8 与 0.6.x 下发结果一致），
+   真正决定活动列表的是下面的设备身份三件套。 */
 const CLIENT_VERSION = '0.4.8';
 const MACHINE_OS = 'x86_64_win32';
 const MACHINE_HOSTNAME = 'DESKTOP';
 
 /**
- * 「设备通行证」= 本机 UMID 组件输出的三件套。
+ * 「设备通行证」= 本机 UMID 组件输出的三件套，决定服务端下发哪些活动。
  *
- * 这三者必须**互相配对**：给 token 配一个别的 type，服务端会当成伪造，退化成只发营销卡。
- * 实测对照（同一个真实账号）：
- *   token + 真实 code/type → 2 条（含 CLAIM_BENEFIT/CLAIMABLE）
- *   token + type="3"       → 1 条（只有营销卡）
- *   只给 token、不给 code/type → 1 条
- * 所以三个必须齐全，缺一个就整套不发——发半套不但没用，还会让人误以为已配置。
+ * 实测（同一账号、同一令牌、同一接口）：带三件套 → CLAIM_BENEFIT/CLAIMABLE；
+ * 不带 → 只剩 VIEW_DETAILS 营销卡，顶层 claimable 变 false。国内版目前更宽松，缺了也能领。
+ * 三者必须配套，缺一个就整套不发——发半套会被当成伪造，比不发更糟。
  */
 async function riskHeaders(acct, env, overrides) {
   const h = {
@@ -246,6 +241,16 @@ async function riskHeaders(acct, env, overrides) {
   };
   const mid = String(acct?.machineId || '').trim();
   if (mid) h['cosy-machineid'] = mid;
+
+  // 只收可见 ASCII：环境变量里混进换行会让整个请求直接抛错
+  const umid = [env?.QODER_MACHINE_TOKEN, env?.QODER_MACHINE_CODE, env?.QODER_MACHINE_TYPE]
+    .map((v) => String(v ?? '').trim())
+    .filter((v) => /^[\x20-\x7e]+$/.test(v));
+  if (umid.length === 3) {
+    h['cosy-machinetoken'] = umid[0];
+    h['cosy-machinecode'] = umid[1];
+    h['cosy-machinetype'] = umid[2];
+  }
   return h;
 }
 
