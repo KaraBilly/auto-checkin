@@ -5,7 +5,7 @@
  * 只把运行时的 KV 换成 src/kv.js 的文件实现，其余请求与签到流程保持原样。
  */
 
-import { classifyToken, jwtExpMs, warnDaysOf } from '../token-expiry.js';
+import { classifyToken, jwtExpMs, normalizeExpiryMs, warnDaysOf } from '../token-expiry.js';
 
 const Trae = (() => {
 const API = 'https://api.trae.cn';
@@ -318,6 +318,30 @@ function jwtExp(token) {
   }
 }
 
+/** 递归找第一个能解析成时间戳的字段（数值毫秒/秒或 ISO 字符串） */
+function findExpiryMs(obj, keys, depth = 0) {
+  if (!obj || typeof obj !== 'object' || depth > 6) return 0;
+  for (const k of keys) {
+    if (obj[k] != null && obj[k] !== '') {
+      const ms = normalizeExpiryMs(obj[k]);
+      if (ms) return ms;
+    }
+  }
+  for (const v of Object.values(obj)) {
+    const ms = findExpiryMs(v, keys, depth + 1);
+    if (ms) return ms;
+  }
+  return 0;
+}
+
+/** 兑换/刷新响应里的令牌有效期：access 看 TokenExpireAt，refresh 看 RefreshExpireAt */
+function expiriesFromResult(json) {
+  const result = json?.Result || json?.result || json || {};
+  const access = findExpiryMs(result, ['TokenExpireAt', 'token_expire_at', 'AccessTokenExpireAt']);
+  const refresh = findExpiryMs(result, ['RefreshExpireAt', 'refresh_expire_at', 'RefreshTokenExpireAt']);
+  return { accessExpiresAt: access, refreshExpiresAt: refresh };
+}
+
 /** 构造设备证明 (DeviceProof, DeviceInfo) */
 async function buildProof(acct, path, clientId, platformCode, refreshToken) {
   const ts = Math.floor(Date.now() / 1000);
@@ -381,9 +405,12 @@ async function refreshTokens(acct) {
     });
     const token = r.json?.Result?.Token;
     if (r.status >= 400 || !token) throw new Error('刷新令牌失败: ' + explainRefreshErr(r.json, r.text));
+    const exp = expiriesFromResult(r.json);
     return {
       accessToken: token,
       refreshToken: r.json.Result.RefreshToken || rt,
+      accessExpiresAt: exp.accessExpiresAt,
+      refreshExpiresAt: exp.refreshExpiresAt,
     };
   }
 
@@ -415,7 +442,13 @@ async function refreshTokens(acct) {
     });
     const token = r.json?.Result?.Token;
     if (r.status < 400 && token) {
-      return { accessToken: token, refreshToken: r.json.Result.RefreshToken || rt };
+      const exp = expiriesFromResult(r.json);
+      return {
+        accessToken: token,
+        refreshToken: r.json.Result.RefreshToken || rt,
+        accessExpiresAt: exp.accessExpiresAt,
+        refreshExpiresAt: exp.refreshExpiresAt,
+      };
     }
     lastErr = explainRefreshErr(r.json, r.text);
     // 只有「不匹配」类错误才值得换一组钥匙，其它错误直接抛
@@ -545,7 +578,8 @@ async function signinOne(env, acct, { force = false } = {}) {
       acct.refreshToken = t.refreshToken;
       acct.accessToken = token;
       acct.accessExp = jwtExp(token);
-      acct.tokenExpiresAt = jwtExpMs(t.refreshToken) || acct.tokenExpiresAt || 0;
+      acct.accessExpiresAt = t.accessExpiresAt || (acct.accessExp ? acct.accessExp * 1000 : 0) || 0;
+      acct.tokenExpiresAt = t.refreshExpiresAt || jwtExpMs(t.refreshToken) || acct.tokenExpiresAt || 0;
       acct.tokenRefreshedAt = now;
       await putAccount(env, acct); // 先落盘：令牌链不能断
     } catch (e) {
@@ -567,7 +601,8 @@ async function signinOne(env, acct, { force = false } = {}) {
       acct.refreshToken = t.refreshToken;
       acct.accessToken = token;
       acct.accessExp = jwtExp(token);
-      acct.tokenExpiresAt = jwtExpMs(t.refreshToken) || acct.tokenExpiresAt || 0;
+      acct.accessExpiresAt = t.accessExpiresAt || (acct.accessExp ? acct.accessExp * 1000 : 0) || 0;
+      acct.tokenExpiresAt = t.refreshExpiresAt || jwtExpMs(t.refreshToken) || acct.tokenExpiresAt || 0;
       await putAccount(env, acct);
       res = await claim(token, acct);
     } catch (e) {
@@ -750,6 +785,7 @@ async function handleList(request, env) {
       hasDevice: !!String(a.deviceId || '').trim(),
       ...classifyToken({
         expiresAt: tokenExpiryOf(a),
+        accessExpiresAt: Number(a.accessExpiresAt || 0) || (a.accessExp ? a.accessExp * 1000 : 0),
         dead: a.lastState === 'token_dead',
         warnDays: warnDaysOf(env),
       }),
@@ -1020,7 +1056,17 @@ async function exchangeAuthCode({ authCode, verifier, device, clientId, platform
     const accessToken = deepFind(json, ACCESS_KEYS);
     if (refreshToken) {
       // 兑换响应偶尔带用户资料，能拿到昵称就直接当备注
-      return { tokens: { refreshToken, accessToken }, tag: v.tag, name: pickNickname(json) || nicknameFromJwt(accessToken) };
+      const exp = expiriesFromResult(json);
+      return {
+        tokens: {
+          refreshToken,
+          accessToken,
+          accessExpiresAt: exp.accessExpiresAt,
+          refreshExpiresAt: exp.refreshExpiresAt,
+        },
+        tag: v.tag,
+        name: pickNickname(json) || nicknameFromJwt(accessToken),
+      };
     }
     if (accessToken) {
       errors.push(`${v.tag}: 响应只有 AccessToken，没有 RefreshToken（无法续期）${describeExchangeErr(json, text, status)}`);
@@ -1049,7 +1095,7 @@ async function getLoginSession(env, trace) {
 }
 
 /** 把扫码换到的令牌落成账号（设备密钥随账号一起加密保存，供续期签名） */
-async function saveScannedAccount(env, { label, refreshToken, device, clientId, platform }) {
+async function saveScannedAccount(env, { label, refreshToken, device, clientId, platform, accessExpiresAt, refreshExpiresAt }) {
   const rt = String(refreshToken || '').trim();
   if (!rt) throw new Error('登录响应里没有 refreshToken');
 
@@ -1058,7 +1104,8 @@ async function saveScannedAccount(env, { label, refreshToken, device, clientId, 
     id,
     label: String(label || '').trim().slice(0, 40) || `Trae-${String(device.deviceId || '').slice(-4)}`,
     refreshToken: rt,
-    tokenExpiresAt: jwtExpMs(rt) || 0,
+    tokenExpiresAt: refreshExpiresAt || jwtExpMs(rt) || 0,
+    accessExpiresAt: accessExpiresAt || 0,
     deviceId: String(device.deviceId || ''),
     machineId: String(device.machineId || ''),
     privateKeyPem: String(device.privateKeyPem || ''),
@@ -1125,6 +1172,7 @@ async function completeLogin(env, sess, p) {
 
   let refreshToken = p.refreshToken;
   let via = 'callback';
+  let tokens = null;
   // 昵称来源：回调参数 → 令牌载荷 → 兑换响应，取到第一个算数
   let nick = p.name || nicknameFromJwt(p.refreshToken);
   if (!refreshToken) {
@@ -1138,6 +1186,7 @@ async function completeLogin(env, sess, p) {
       host: p.host,
     });
     refreshToken = r.tokens.refreshToken;
+    tokens = r.tokens;
     via = r.tag;
     nick = nick || r.name;
   }
@@ -1150,6 +1199,8 @@ async function completeLogin(env, sess, p) {
     device: sess,
     clientId: sess.clientId,
     platform: sess.platform,
+    accessExpiresAt: tokens?.accessExpiresAt,
+    refreshExpiresAt: tokens?.refreshExpiresAt,
   });
 
   sess.status = 'ok';

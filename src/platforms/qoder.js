@@ -5,7 +5,7 @@
  * 只把运行时的 KV 换成 src/kv.js 的文件实现，其余请求与签到流程保持原样。
  */
 
-import { classifyToken, jwtExpMs, warnDaysOf } from '../token-expiry.js';
+import { classifyToken, jwtExpMs, normalizeExpiryMs, warnDaysOf } from '../token-expiry.js';
 
 const Qoder = (() => {
 /* 国内版与国际版同构：授权页、设备令牌轮询、续期、活动领取路径都一样，
@@ -106,15 +106,35 @@ function tokenExpiryOf(acct) {
   return String(acct?.refreshToken || '').trim() ? 0 : jwtExpMs(acct?.accessToken);
 }
 
-/** 续期响应里 refresh token 的有效期：支持 refresh_expires_in 等字段与 JWT exp */
-function refreshExpiryFrom(d, refreshToken, now = Date.now()) {
-  const raw = Number(d?.refresh_expires_in ?? d?.refreshExpiresIn ?? d?.refresh_token_expires_in ?? 0);
-  if (Number.isFinite(raw) && raw > 0) {
-    if (raw > 1e12) return Math.round(raw);
-    if (raw > 1e10) return Math.round(raw * 1000);
-    return now + Math.round(raw * 1000);
+/**
+ * 续期 / 授权响应里的过期时间。Qoder 返回 ISO 字符串：
+ *   expires_at                 access token 到期
+ *   refresh_token_expires_at   refresh token 到期
+ * 也兼容 refresh_expires_in 这类相对秒数字段。
+ */
+function expiriesFrom(d, refreshToken, now = Date.now()) {
+  const refreshAt = normalizeExpiryMs(d?.refresh_token_expires_at ?? d?.refreshTokenExpiresAt ?? d?.refreshExpiresAt);
+  const refreshIn = Number(d?.refresh_expires_in ?? d?.refreshExpiresIn ?? d?.refresh_token_expires_in ?? 0);
+  let refreshExpiresAt = refreshAt;
+  if (!refreshExpiresAt && Number.isFinite(refreshIn) && refreshIn > 0) {
+    refreshExpiresAt = refreshIn > 1e12 ? Math.round(refreshIn) : refreshIn > 1e10 ? Math.round(refreshIn * 1000) : now + Math.round(refreshIn * 1000);
   }
-  return jwtExpMs(refreshToken);
+  if (!refreshExpiresAt) refreshExpiresAt = jwtExpMs(refreshToken);
+  const accessAt = normalizeExpiryMs(d?.expires_at ?? d?.expiresAt ?? d?.access_token_expires_at ?? d?.accessTokenExpiresAt);
+  let accessExpiresAt = accessAt;
+  if (!accessExpiresAt) {
+    const accessIn = Number(d?.expires_in ?? d?.expiresIn ?? 0);
+    if (Number.isFinite(accessIn) && accessIn > 0) {
+      accessExpiresAt = accessIn > 1e12 ? Math.round(accessIn) : accessIn > 1e10 ? Math.round(accessIn * 1000) : now + Math.round(accessIn * 1000);
+    }
+  }
+  if (!accessExpiresAt) accessExpiresAt = jwtExpMs(d?.device_token || d?.deviceToken || d?.token || d?.access_token || '');
+  return { accessExpiresAt, refreshExpiresAt };
+}
+
+/** refresh token 过期时间（保留旧函数名给调用方） */
+function refreshExpiryFrom(d, refreshToken, now = Date.now()) {
+  return expiriesFrom(d, refreshToken, now).refreshExpiresAt;
 }
 
 /* 令牌若是 JWT，载荷里可能带昵称；只当备注用，不校验签名 */
@@ -361,6 +381,7 @@ async function handleLoginPoll(request, env) {
     return json({ status: 'pending' });
   }
 
+  const exp = expiriesFrom(data, String(data.refresh_token || data.refreshToken || '').trim());
   const acct = await persistAccount(env, {
     accessToken: token,
     refreshToken: String(data.refresh_token || data.refreshToken || '').trim(),
@@ -368,13 +389,15 @@ async function handleLoginPoll(request, env) {
     email: String(data.email || data.user_email || '').trim(),
     machineId: sess.machineId,
     region: region.key,
+    accessExpiresAt: exp.accessExpiresAt,
+    refreshExpiresAt: exp.refreshExpiresAt,
   });
   await env.QODER_KV.delete(loginKey(nonce));
   return json({ status: 'ok', id: acct.id, label: acct.label, region: region.key });
 }
 
 /** 把一条令牌落成账号记录（加密存 KV + 更新索引） */
-async function persistAccount(env, { accessToken, refreshToken, userId, email, machineId, region, via }) {
+async function persistAccount(env, { accessToken, refreshToken, userId, email, machineId, region, via, accessExpiresAt, refreshExpiresAt }) {
   const id = randomId(9);
   const reg = regionOf(region);
   const claims = jwtClaims(accessToken);
@@ -388,7 +411,8 @@ async function persistAccount(env, { accessToken, refreshToken, userId, email, m
     region: reg.key,
     accessToken: String(accessToken || ''),
     refreshToken: String(refreshToken || ''),
-    tokenExpiresAt: jwtExpMs(refreshToken) || (String(refreshToken || '').trim() ? 0 : jwtExpMs(accessToken)) || 0,
+    tokenExpiresAt: refreshExpiresAt || jwtExpMs(refreshToken) || (String(refreshToken || '').trim() ? 0 : jwtExpMs(accessToken)) || 0,
+    accessExpiresAt: accessExpiresAt || 0,
     userId: String(userId || ''),
     machineId: String(machineId || ''),
     createdAt: Date.now(),
@@ -438,8 +462,9 @@ async function refreshAccount(acct) {
   acct.accessToken = token;
   const nr = String(d.refresh_token || d.refreshToken || '').trim();
   if (nr) acct.refreshToken = nr;
-  const exp = refreshExpiryFrom(d, acct.refreshToken);
-  if (exp) acct.tokenExpiresAt = exp;
+  const exp = expiriesFrom(d, acct.refreshToken);
+  if (exp.refreshExpiresAt) acct.tokenExpiresAt = exp.refreshExpiresAt;
+  if (exp.accessExpiresAt) acct.accessExpiresAt = exp.accessExpiresAt;
   acct.tokenRefreshedAt = Date.now();
   return token;
 }
@@ -707,6 +732,7 @@ async function handleList(request, env) {
       via: a.via || '',
       ...classifyToken({
         expiresAt: tokenExpiryOf(a),
+        accessExpiresAt: Number(a.accessExpiresAt || 0),
         dead: a.lastState === 'token_dead',
         warnDays: warnDaysOf(env),
       }),

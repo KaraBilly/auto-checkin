@@ -234,11 +234,12 @@ MiniMax Code  ✅ 1/1
 
 除签到结果外，服务还会检查四个平台每个账号的登录令牌（refresh token）过期时间：
 
-- **网页**：控制台顶栏下方有一行「7 天内令牌到期」的按平台汇总（即将过期 / 已过期 / 未识别到期时间，可用 `?days=N` 调整天数）；有临期或失效账号时还会出现提醒横幅，账号行里也会显示「令牌即将过期 / 令牌已失效」小标。
+- **网页**：控制台顶栏下方有一行「7 天内令牌到期」的按平台汇总（即将过期 / 已过期 / 未识别到期时间，另列 access token 到期数并显示该平台最近 access / refresh 到期时间，可用 `?days=N` 调整天数）；有临期或失效账号时还会出现提醒横幅，账号行里也会显示「令牌即将过期 / 令牌已失效」小标。
+- 各平台过期时间来源：Trae 取刷新接口的 `RefreshExpireAt` / `TokenExpireAt`；Qoder 取刷新/授权接口的 `refresh_token_expires_at` / `expires_at`（ISO 时间）；WorkBuddy 取 refresh token JWT 的 `exp`；MiniMax 取刷新响应的 `expires_in`（access token，约 12 小时，会自动续期），其 refresh token 为不透明字符串且接口不返回到期时间，因此只显示 access token 到期、refresh 到期标为未识别，不会误报。
 - **通知渠道**（飞书 / Telegram / QQ 机器人）：「签到全部账号」、定时签到和 `/cron` 跑完后，若存在已失效或即将过期的账号，会按已启用的渠道再发一条「⏰ 令牌过期提醒」，写明平台、账号、剩余时间和过期时间。
 - 提前提醒天数由 `TOKEN_EXPIRY_WARN_DAYS` 控制（默认 7 天，最后 1 天标为紧急）；同一账号同一天同一级别只提醒一次，级别升级（即将过期 → 已失效）当天会再提醒一次。
 - 各平台续期时拿到新的 refresh token 会同步更新过期时间；如果响应里没有可读的过期时间，则该账号不显示过期时间、也不会误报。
-- 也可以直接查询 `GET /api/token-alerts?days=7`，返回 `summary`（每个平台的 `expiringWithinDays` / `expired` / `unknown` / `total`）、`totals` 和 `alerts` 列表。
+- 也可以直接查询 `GET /api/token-alerts?days=7`，返回 `summary`（每个平台的 `expiringWithinDays` / `expired` / `unknown` / `accessExpiringWithinDays` / `nextRefreshExpiresAt` / `nextAccessExpiresAt` / `total`）、`totals` 和 `alerts` 列表。
 
 ## API 概览
 

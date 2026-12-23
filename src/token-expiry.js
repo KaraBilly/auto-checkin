@@ -52,8 +52,20 @@ export function jwtExpMs(token) {
   return normalizeExpiryMs(raw);
 }
 
-/** 把秒级时间戳或毫秒级时间戳统一成毫秒；无效值返回 0 */
+/** 把秒级时间戳、毫秒级时间戳或 ISO 时间字符串统一成毫秒；无效值返回 0 */
 export function normalizeExpiryMs(value) {
+  if (value == null || value === '') return 0;
+  if (typeof value === 'string') {
+    const text = value.trim();
+    if (!text) return 0;
+    if (/^\d+(?:\.\d+)?$/.test(text)) return normalizeExpiryMs(Number(text));
+    const parsed = Date.parse(text);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  }
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    return Number.isFinite(ms) && ms > 0 ? ms : 0;
+  }
   const n = Number(value);
   if (!Number.isFinite(n) || n <= 0) return 0;
   // 1e12 毫秒约等于 2001 年，比它小的都按秒处理
@@ -67,14 +79,23 @@ export function normalizeExpiryMs(value) {
  *   expiring 进入提醒窗口（warn / urgent）
  *   expired  已过期，或账号本身已被标成 token_dead
  */
-export function classifyToken({ expiresAt, dead = false, now = Date.now(), warnDays = DEFAULT_WARN_DAYS } = {}) {
+export function classifyToken({
+  expiresAt,
+  accessExpiresAt,
+  dead = false,
+  now = Date.now(),
+  warnDays = DEFAULT_WARN_DAYS,
+} = {}) {
   const exp = normalizeExpiryMs(expiresAt) || 0;
+  const accessExp = normalizeExpiryMs(accessExpiresAt) || 0;
+  const access = accessExp ? { accessExpiresAt: accessExp } : {};
   if (dead) {
     return {
       tokenState: 'expired',
       tokenLevel: 'expired',
       tokenExpiresAt: exp || null,
       tokenRemainingMs: 0,
+      ...access,
     };
   }
   if (!exp) {
@@ -83,6 +104,7 @@ export function classifyToken({ expiresAt, dead = false, now = Date.now(), warnD
       tokenLevel: '',
       tokenExpiresAt: null,
       tokenRemainingMs: null,
+      ...access,
     };
   }
   const left = exp - now;
@@ -92,6 +114,7 @@ export function classifyToken({ expiresAt, dead = false, now = Date.now(), warnD
       tokenLevel: 'expired',
       tokenExpiresAt: exp,
       tokenRemainingMs: 0,
+      ...access,
     };
   }
   const days = Number.isFinite(Number(warnDays)) && Number(warnDays) > 0 ? Number(warnDays) : DEFAULT_WARN_DAYS;
@@ -101,6 +124,7 @@ export function classifyToken({ expiresAt, dead = false, now = Date.now(), warnD
       tokenLevel: 'urgent',
       tokenExpiresAt: exp,
       tokenRemainingMs: left,
+      ...access,
     };
   }
   if (left <= days * DAY_MS) {
@@ -109,6 +133,7 @@ export function classifyToken({ expiresAt, dead = false, now = Date.now(), warnD
       tokenLevel: 'warn',
       tokenExpiresAt: exp,
       tokenRemainingMs: left,
+      ...access,
     };
   }
   return {
@@ -116,6 +141,7 @@ export function classifyToken({ expiresAt, dead = false, now = Date.now(), warnD
     tokenLevel: '',
     tokenExpiresAt: exp,
     tokenRemainingMs: left,
+    ...access,
   };
 }
 
@@ -134,6 +160,9 @@ export function summarizeTokenAlerts(alerts, { days = DEFAULT_WARN_DAYS, now = D
       expiringWithinDays: 0,
       expired: 0,
       unknown: 0,
+      accessExpiringWithinDays: 0,
+      nextRefreshExpiresAt: null,
+      nextAccessExpiresAt: null,
       total: 0,
     };
   }
@@ -152,6 +181,18 @@ export function summarizeTokenAlerts(alerts, { days = DEFAULT_WARN_DAYS, now = D
     } else if (!exp) {
       perPlatform[key].unknown += 1;
     }
+    const accessExp = normalizeExpiryMs(a.accessExpiresAt) || 0;
+    if (accessExp && accessExp > now && accessExp - now <= windowMs) {
+      perPlatform[key].accessExpiringWithinDays += 1;
+    }
+    if (exp && !dead) {
+      const cur = perPlatform[key].nextRefreshExpiresAt;
+      if (!cur || exp < cur) perPlatform[key].nextRefreshExpiresAt = exp;
+    }
+    if (accessExp && accessExp > now) {
+      const cur = perPlatform[key].nextAccessExpiresAt;
+      if (!cur || accessExp < cur) perPlatform[key].nextAccessExpiresAt = accessExp;
+    }
     counted.push({ platform: key, id: a.id, state: dead ? 'expired' : exp && exp - now <= windowMs ? 'expiring' : 'ok' });
   }
   const rows = Object.values(perPlatform);
@@ -160,10 +201,11 @@ export function summarizeTokenAlerts(alerts, { days = DEFAULT_WARN_DAYS, now = D
       acc.expiringWithinDays += r.expiringWithinDays;
       acc.expired += r.expired;
       acc.unknown += r.unknown;
+      acc.accessExpiringWithinDays += r.accessExpiringWithinDays;
       acc.total += r.total;
       return acc;
     },
-    { expiringWithinDays: 0, expired: 0, unknown: 0, total: 0 }
+    { expiringWithinDays: 0, expired: 0, unknown: 0, accessExpiringWithinDays: 0, total: 0 }
   );
   return { days: n, now, platforms: rows, totals };
 }
@@ -193,10 +235,19 @@ export function formatTokenAlerts(alerts, atMs = Date.now(), { days = DEFAULT_WA
     const bits = [];
     if (p.expiringWithinDays) bits.push('即将过期 ' + p.expiringWithinDays);
     if (p.expired) bits.push('已过期 ' + p.expired);
+    if (p.accessExpiringWithinDays) bits.push('access token ' + p.accessExpiringWithinDays + '（自动续期）');
     if (p.unknown) bits.push('未识别 ' + p.unknown);
     return p.name + ' ' + (bits.length ? bits.join(' / ') : '无');
   });
   lines.push(`${days} 天内令牌过期情况：` + parts.join('；'));
+  lines.push('各平台最近到期时间：');
+  for (const p of summary.platforms) {
+    if (!p.total) continue;
+    const bits = [];
+    if (p.nextAccessExpiresAt) bits.push('access ' + remainingText(p.nextAccessExpiresAt, atMs) + '（' + bjTime(p.nextAccessExpiresAt) + '）');
+    if (p.nextRefreshExpiresAt) bits.push('refresh ' + remainingText(p.nextRefreshExpiresAt, atMs) + '（' + bjTime(p.nextRefreshExpiresAt) + '）');
+    lines.push('   · ' + p.name + '：' + (bits.length ? bits.join('；') : '无过期时间信息'));
+  }
   lines.push('');
   lines.push('以下账号的登录令牌已失效或即将过期，请尽快到控制台重新添加对应账号：');
   const order = ['trae', 'wb', 'qoder', 'minimax'];

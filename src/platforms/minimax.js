@@ -11,7 +11,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { classifyToken, jwtExpMs, warnDaysOf } from '../token-expiry.js';
+import { classifyToken, jwtExpMs, normalizeExpiryMs, warnDaysOf } from '../token-expiry.js';
 
 const Minimax = (() => {
 const CLIENT_ID = 'mcode-public';
@@ -214,6 +214,9 @@ function parseTokenResponse(body, previousRefresh) {
   const tokenType = str(body.token_type).toLowerCase();
   const expiresIn = num(body.expires_in);
   const refreshExpiresIn = num(body.refresh_expires_in) || num(body.refreshExpiresIn);
+  const refreshExpiresAt = normalizeExpiryMs(
+    body.refresh_token_expires_at ?? body.refresh_expires_at ?? body.refreshExpiresAt ?? 0
+  );
   const claims = jwtClaims(accessToken);
   const scopes = scopeList(body.scope ?? claims?.scope ?? claims?.scp);
   if (!accessToken || !refreshToken || tokenType !== 'bearer' || !expiresIn || !scopes.includes(SCOPE)) {
@@ -224,6 +227,7 @@ function parseTokenResponse(body, previousRefresh) {
     refreshToken,
     expiresIn,
     refreshExpiresIn,
+    refreshExpiresAt,
     subject: str(claims?.sub) || str(claims?.account_id),
   };
 }
@@ -254,7 +258,8 @@ async function refreshTokens(env, acct) {
   acct.accessToken = t.accessToken;
   acct.refreshToken = t.refreshToken;
   acct.expiresAtMs = Date.now() + t.expiresIn * 1000;
-  if (t.refreshExpiresIn > 0) acct.tokenExpiresAt = Date.now() + t.refreshExpiresIn * 1000;
+  if (t.refreshExpiresAt) acct.tokenExpiresAt = t.refreshExpiresAt;
+  else if (t.refreshExpiresIn > 0) acct.tokenExpiresAt = Date.now() + t.refreshExpiresIn * 1000;
   else {
     const exp = jwtExpMs(t.refreshToken);
     if (exp) acct.tokenExpiresAt = exp;
@@ -625,6 +630,7 @@ async function handleList(request, env) {
       ranToday: a.lastRun ? bjDay(a.lastRun) === today : false,
       ...classifyToken({
         expiresAt: Number(a.tokenExpiresAt || 0) || jwtExpMs(a.refreshToken),
+        accessExpiresAt: Number(a.expiresAtMs || 0),
         dead: a.lastState === 'token_dead',
         warnDays: warnDaysOf(env),
       }),
@@ -733,7 +739,7 @@ async function handleLoginStart(request, env) {
   });
 }
 
-async function persistAccount(env, { accessToken, refreshToken, expiresIn, refreshExpiresIn, subject, region }) {
+async function persistAccount(env, { accessToken, refreshToken, expiresIn, refreshExpiresIn, refreshExpiresAt, subject, region }) {
   const id = randomId(9);
   const claims = jwtClaims(accessToken);
   const name = str(claims?.nickname) || str(claims?.name) || str(claims?.email);
@@ -746,9 +752,11 @@ async function persistAccount(env, { accessToken, refreshToken, expiresIn, refre
     accessToken,
     refreshToken,
     expiresAtMs: Date.now() + expiresIn * 1000,
-    tokenExpiresAt: Number(refreshExpiresIn) > 0
-      ? Date.now() + Number(refreshExpiresIn) * 1000
-      : (jwtExpMs(refreshToken) || 0),
+    tokenExpiresAt: Number(refreshExpiresAt) > 0
+      ? Number(refreshExpiresAt)
+      : (Number(refreshExpiresIn) > 0
+          ? Date.now() + Number(refreshExpiresIn) * 1000
+          : (jwtExpMs(refreshToken) || 0)),
     subject: subject || '',
     createdAt: Date.now(),
     lastState: 'new',
