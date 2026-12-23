@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import vm from 'node:vm';
 
 import app from '../src/app.js';
 import { FileKV } from '../src/kv.js';
@@ -12,6 +13,7 @@ import { feishuSign } from '../src/notify.js';
 import { classifyToken, formatTokenAlerts, jwtExpMs, normalizeExpiryMs, summarizeTokenAlerts } from '../src/token-expiry.js';
 import { formatCreditAlerts, normalizeCreditExpiry, summarizeCreditExpiry } from '../src/credit-expiry.js';
 import { matches, parseCron, Scheduler } from '../src/scheduler.js';
+import { PAGE } from '../src/console.js';
 import Minimax from '../src/platforms/minimax.js';
 import Qoder from '../src/platforms/qoder.js';
 import Trae from '../src/platforms/trae.js';
@@ -572,4 +574,126 @@ test('积分过期接口：无账号时各平台为空', async () => {
     assert.equal(body.creditAlerts, undefined);
     assert.equal(body.creditNotifyError, undefined);
   });
+});
+
+
+test('控制台脚本：四个平台共用渲染，WorkBuddy 有账号时正常显示', () => {
+  const scripts = [...PAGE.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  assert.ok(scripts.length >= 1);
+  const code = scripts[0];
+
+  // 最小 DOM 桩：够让脚本在 Node 里跑完顶层绑定，并能验证 renderPlatform 不报错
+  const makeEl = (id = '') => {
+    const el = {
+      id,
+      dataset: {},
+      hidden: false,
+      innerHTML: '',
+      textContent: '',
+      value: '',
+      checked: false,
+      disabled: false,
+      style: { setProperty() {} },
+      classList: { add() {}, remove() {}, toggle() {} },
+      addEventListener() {},
+      setAttribute() {},
+      insertBefore() {},
+      focus() {},
+      select() {},
+      closest() { return null; },
+      querySelector() { return makeEl(); },
+      querySelectorAll() { return []; },
+      get offsetWidth() { return 100; },
+      get offsetHeight() { return 40; },
+    };
+    return el;
+  };
+  const byId = new Map();
+  const byCard = new Map();
+  const getById = (id) => {
+    const key = id.replace(/^#/, '');
+    if (!byId.has(key)) byId.set(key, makeEl(key));
+    return byId.get(key);
+  };
+  const doc = {
+    querySelector(sel) {
+      const card = /^\[data-accounts-card="([^"]+)"\]$/.exec(sel);
+      if (card) {
+        if (!byCard.has(card[1])) byCard.set(card[1], makeEl());
+        return byCard.get(card[1]);
+      }
+      if (sel.startsWith('#')) return getById(sel);
+      return makeEl();
+    },
+    querySelectorAll() { return []; },
+    getElementById(id) { return getById(id); },
+    createElement() { return makeEl(); },
+    addEventListener() {},
+  };
+  const win = {
+    addEventListener() {},
+    matchMedia() { return { matches: false }; },
+    open() { return null; },
+  };
+  const ctx = {
+    document: doc,
+    window: win,
+    location: { origin: 'http://localhost' },
+    navigator: { platform: 'MacIntel' },
+    localStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
+    fetch: async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
+    setInterval: () => 0,
+    clearInterval: () => {},
+    setTimeout: (fn) => 0,
+    clearTimeout: () => {},
+    console,
+    Promise,
+    Date,
+    Number,
+    String,
+    Array,
+    Object,
+    JSON,
+    Math,
+  };
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(code, ctx);
+
+  assert.equal(typeof ctx.bjToday, 'function');
+  assert.equal(typeof ctx.renderPlatform, 'function');
+
+  // WorkBuddy：列表渲染 + 按北京时间补 signedToday / ranToday
+  const wb = {
+    accounts: [
+      {
+        id: 'a1', label: 'Aureliano', lastState: 'checked', lastMsg: '+100 积分',
+        lastRun: ctx.bjToday() + 'T15:59:07.969 +08:00', lastOkDate: ctx.bjToday(),
+        streak: 17, total: 1700, tokenState: 'ok',
+      },
+    ],
+  };
+  ctx.renderPlatform('wb', wb);
+  assert.equal(wb.accounts[0].signedToday, true);
+  assert.equal(wb.accounts[0].ranToday, true);
+  const html = byId.get('list-wb').innerHTML;
+  assert.match(html, /Aureliano/);
+  assert.match(html, /已签/);
+  assert.match(html, /17 天/);
+  assert.match(html, /1700/);
+  assert.equal(byId.get('cnt-wb').textContent, '1/1');
+
+  // 其余平台同样走 renderPlatform，不应抛错
+  for (const [key, acc] of [
+    ['trae', { id: 't1', label: 'T', lastState: 'checked', lastCredit: 50, credits: 400, signedToday: true }],
+    ['qoder', { id: 'q1', label: 'Q', lastState: 'checked', lastCredit: 100, totalCredit: 700, region: 'intl', signedToday: true }],
+    ['minimax', { id: 'm1', label: 'M', lastState: 'checked', lastCredit: 400, totalCredit: 7000, streak: 2, region: 'cn', signedToday: true }],
+  ]) {
+    ctx.renderPlatform(key, { accounts: [acc] });
+    assert.match(byId.get('list-' + key).innerHTML, /已签/, key);
+  }
+
+  // 空账号列表也正常给出提示
+  ctx.renderPlatform('wb', { accounts: [] });
+  assert.match(byId.get('list-wb').innerHTML, /还没有账号/);
 });

@@ -394,6 +394,10 @@ function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g, function(c){
   return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];
 }); }
 function fmt(n){ return n==null||n==='' ? '—' : String(n); }
+/* 状态由服务端按当天判定（signedToday / ranToday），前端不自行推测 */
+function bjToday(){
+  return new Date(Date.now() + 8*3600e3).toISOString().slice(0,10);
+}
 
 /* ---------------- 平台配置：四个平台共用同一套页面结构与渲染逻辑 ---------------- */
 var PLATFORMS = {
