@@ -202,6 +202,7 @@ async function collectTokenSnapshot(env, origin) {
         tokenState: dead ? 'expired' : expiring ? 'expiring' : a.tokenState || 'unknown',
         tokenLevel: dead ? 'expired' : a.tokenLevel || '',
         tokenExpiresAt: a.tokenExpiresAt || null,
+        accessExpiresAt: a.accessExpiresAt || null,
         tokenRemainingMs: a.tokenRemainingMs ?? null,
         lastState: a.lastState || '',
         lastMsg: a.lastMsg || '',
