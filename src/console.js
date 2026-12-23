@@ -126,7 +126,7 @@ const PAGE = `<!DOCTYPE html>
 
   /* ---------- 账号列表 ---------- */
   .list{overflow-x:auto}
-  .list table{width:100%;border-collapse:collapse;font-size:var(--t-body)}
+  .list table{width:100%;min-width:560px;border-collapse:collapse;font-size:var(--t-body)}
   .list th{text-align:left;padding:0 var(--s-3) var(--s-2);border-bottom:1px solid var(--line);
     color:var(--muted);font:500 var(--t-label)/1.2 var(--font-text);white-space:nowrap}
   .list td{padding:var(--s-3);border-bottom:1px solid var(--line);vertical-align:middle}
@@ -135,6 +135,7 @@ const PAGE = `<!DOCTYPE html>
   .list tbody tr:hover{background:rgba(16,20,24,.04)}
   .list td:first-child{font-weight:500}
   .list td.labcell{white-space:nowrap}
+  .list td.st{min-width:110px}
   .list .lab-wrap{display:inline-flex;align-items:center;gap:var(--s-2);min-width:0;max-width:100%}
   .list .lab{cursor:pointer;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
     border-bottom:1px solid var(--line-strong);
@@ -153,14 +154,23 @@ const PAGE = `<!DOCTYPE html>
     color:var(--muted);font-size:var(--t-label);font-weight:500;white-space:nowrap}
   .list .msg{margin-top:var(--s-1);color:var(--muted);font-size:var(--t-small)}
 
-  .toksum{margin-top:var(--s-4);display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2) var(--s-4);
-    padding:var(--s-2) var(--s-4);border:1px solid var(--line);border-radius:var(--r-md);
-    background:var(--surface);font-size:var(--t-small);color:var(--muted)}
-  .toksum b{color:var(--ink);font-weight:500}
-  .toksum .toksum-item{display:inline-flex;align-items:center;gap:var(--s-2);white-space:nowrap}
-  .toksum .toksum-num{font-weight:500;color:var(--ink);font-variant-numeric:tabular-nums}
-  .toksum .toksum-num.is-warn{color:var(--state-warn)}
-  .toksum .toksum-num.is-bad{color:var(--state-bad)}
+  .expiry{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s-3);margin-top:var(--s-4)}
+  .exp-card{display:flex;flex-direction:column;gap:var(--s-1);padding:var(--s-3) var(--s-4);
+    border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface);min-width:0}
+  .exp-head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--s-2);
+    color:var(--muted);font-size:var(--t-label)}
+  .exp-head b{color:var(--ink);font-weight:500;font-size:var(--t-small)}
+  .exp-main{display:flex;align-items:center;font-weight:500;font-size:var(--t-small);
+    color:var(--ink);font-variant-numeric:tabular-nums;line-height:1.5}
+  .exp-main::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--state-ok);flex:none;margin-right:var(--s-2)}
+  .exp-main.is-warn{color:var(--state-warn)}
+  .exp-main.is-warn::before{background:var(--state-warn)}
+  .exp-main.is-bad{color:var(--state-bad)}
+  .exp-main.is-bad::before{background:var(--state-bad)}
+  .exp-meta{display:flex;flex-wrap:wrap;gap:2px var(--s-3);color:var(--muted);
+    font-size:var(--t-label);line-height:1.6;font-variant-numeric:tabular-nums}
+  .exp-meta span{min-width:0;overflow-wrap:anywhere}
+  @media (max-width:720px){ .expiry{grid-template-columns:1fr} }
   .alertbar{margin-top:var(--s-4);padding:var(--s-3) var(--s-4);border:1px solid rgba(201,138,0,.35);
     border-radius:var(--r-md);background:rgba(201,138,0,.08);font-size:var(--t-small);line-height:1.7}
   .alertbar--bad{border-color:rgba(214,69,69,.35);background:rgba(214,69,69,.07)}
@@ -222,6 +232,7 @@ const PAGE = `<!DOCTYPE html>
     .cols{grid-template-columns:minmax(0,1fr)}
   }
   @media (max-width:899px){
+    .list table{min-width:0}
     .list table,.list tbody,.list tr,.list td{display:block}
     .list thead{display:none}
     .list tbody{display:grid;gap:var(--s-3)}
@@ -517,42 +528,56 @@ function fmtNum(n){
   if(!v) return '0';
   return String(Math.round(v * 100) / 100);
 }
-function creditSummaryItemHtml(p, days){
+function fmtDate(ms){
+  return new Date(Number(ms) + 8*3600e3).toISOString().slice(5, 16).replace('T', ' ');
+}
+function fmtCreditNum(n){
+  var v = Number(n || 0);
+  if(!v) return '0';
+  return String(Math.round(v * 100) / 100);
+}
+function creditSummaryCardHtml(p, days){
   var exp = Number(p.expiringCredits || 0);
   var dead = Number(p.expiredCredits || 0);
   var total = Number(p.totalRemaining || 0);
   var hasExp = !!p.hasExpiry;
   var errs = Number(p.errors || 0);
   var cls = dead ? ' is-bad' : (exp ? ' is-warn' : '');
-  var text;
-  if(exp) text = fmtNum(exp) + ' 积分即将过期';
-  else if(!p.accounts) text = '无账号';
-  else if(!hasExp && total > 0) text = '无到期信息（余额 ' + fmtNum(total) + '）';
-  else text = '无即将过期';
-  if(dead) text += '（已过期 ' + fmtNum(dead) + '）';
-  if(errs) text += '（' + errs + ' 个账号读取失败）';
-  var near = p.nextExpiresAt ? ' · 最近到期：' + bjShort(p.nextExpiresAt) : '';
-  return '<div class="toksum">'
-    + '<b>' + esc(days) + ' 天内积分到期</b>'
-    + '<span class="toksum-item">积分 <span class="toksum-num' + cls + '">' + esc(text) + '</span>' + esc(near) + '</span>'
+  var main;
+  if(exp) main = fmtCreditNum(exp) + ' 积分将在 ' + days + ' 天内过期';
+  else if(!p.accounts) main = '无账号';
+  else if(!hasExp && total > 0) main = '余额 ' + fmtCreditNum(total) + ' · 无到期信息';
+  else main = '无即将过期';
+  var meta = [];
+  if(p.accounts && !(!hasExp && total > 0)) meta.push('余额 ' + fmtCreditNum(total));
+  if(dead) meta.push('已过期 ' + fmtCreditNum(dead) + ' 积分');
+  if(p.nextExpiresAt) meta.push('最近到期 ' + fmtDate(p.nextExpiresAt));
+  if(errs) meta.push(errs + ' 个账号读取失败');
+  return '<div class="exp-card">'
+    + '<div class="exp-head"><b>' + esc(days) + ' 天内积分到期</b><span>积分</span></div>'
+    + '<div class="exp-main' + cls + '">' + esc(main) + '</div>'
+    + (meta.length ? '<div class="exp-meta">' + meta.map(function(m){ return '<span>' + esc(m) + '</span>'; }).join('') + '</div>' : '')
     + '</div>';
 }
-function tokenSummaryItemHtml(p, days){
+function tokenSummaryCardHtml(p, days){
   var exp = Number(p.expiringWithinDays || 0);
   var dead = Number(p.expired || 0);
   var unknown = Number(p.unknown || 0);
   var acc = Number(p.accessExpiringWithinDays || 0);
   var cls = dead ? ' is-bad' : (exp ? ' is-warn' : '');
-  var text = dead ? (exp ? exp + ' 个即将过期，' + dead + ' 个已过期' : dead + ' 个已过期') : (exp ? exp + ' 个即将过期' : '无即将过期');
-  if(acc) text += '（另有 ' + acc + ' 个 access token 即将过期，会自动续期）';
-  if(unknown) text += '（' + unknown + ' 个未识别到期时间）';
-  var near = [];
-  if(p.nextAccessExpiresAt) near.push('最近 access：' + bjShort(p.nextAccessExpiresAt));
-  if(p.nextRefreshExpiresAt) near.push('最近 refresh：' + bjShort(p.nextRefreshExpiresAt));
-  return '<div class="toksum">'
-    + '<b>' + esc(days) + ' 天内令牌到期</b>'
-    + '<span class="toksum-item">令牌 <span class="toksum-num' + cls + '">' + esc(text) + '</span>'
-    + (near.length ? esc(' · ' + near.join(' / ')) : '') + '</span>'
+  var main;
+  if(dead) main = dead + ' 个令牌已过期' + (exp ? '，' + exp + ' 个即将过期' : '');
+  else if(exp) main = exp + ' 个令牌将在 ' + days + ' 天内过期';
+  else if(!p.total) main = '无账号';
+  else main = '无即将过期';
+  var meta = [];
+  if(p.nextRefreshExpiresAt) meta.push('最近到期 ' + fmtDate(p.nextRefreshExpiresAt));
+  if(p.nextAccessExpiresAt) meta.push('access 到期 ' + fmtDate(p.nextAccessExpiresAt) + '（自动续期）');
+  if(unknown) meta.push(unknown + ' 个未识别到期时间');
+  return '<div class="exp-card">'
+    + '<div class="exp-head"><b>' + esc(days) + ' 天内令牌到期</b><span>登录令牌</span></div>'
+    + '<div class="exp-main' + cls + '">' + esc(main) + '</div>'
+    + (meta.length ? '<div class="exp-meta">' + meta.map(function(m){ return '<span>' + esc(m) + '</span>'; }).join('') + '</div>' : '')
     + '</div>';
 }
 function tokenAlertsHtml(platform, d){
@@ -570,17 +595,19 @@ function tokenAlertsHtml(platform, d){
 function renderPlatformSummary(p){
   var box = $('#platform-summary-' + p);
   if(!box) return;
-  var html = '';
+  var cards = '';
   var credit = state.creditSummary;
   if(credit && Array.isArray(credit.summary)){
     var cRow = credit.summary.filter(function(x){ return x.platform === p; })[0];
-    if(cRow) html += creditSummaryItemHtml(cRow, credit.days || credit.warningDays || 7);
+    if(cRow) cards += creditSummaryCardHtml(cRow, credit.days || credit.warningDays || 7);
   }
   var token = state.tokenSummary;
   if(token && Array.isArray(token.summary)){
     var tRow = token.summary.filter(function(x){ return x.platform === p; })[0];
-    if(tRow) html += tokenSummaryItemHtml(tRow, token.days || token.warningDays || 7);
+    if(tRow) cards += tokenSummaryCardHtml(tRow, token.days || token.warningDays || 7);
   }
+  var html = '';
+  if(cards) html += '<div class="expiry">' + cards + '</div>';
   if(token && Array.isArray(token.alerts)) html += tokenAlertsHtml(p, token);
   box.innerHTML = html;
 }

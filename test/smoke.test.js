@@ -696,6 +696,26 @@ test('控制台脚本：四个平台共用渲染，WorkBuddy 有账号时正常�
   // 空账号列表也正常给出提示
   ctx.renderPlatform('wb', { accounts: [] });
   assert.match(byId.get('list-wb').innerHTML, /还没有账号/);
+
+  // 过期汇总按平台渲染成两张卡片（积分 + 令牌）
+  ctx.state.creditSummary = {
+    days: 7,
+    summary: [{ platform: 'wb', accounts: 2, expiringCredits: 0, expiredCredits: 0, totalRemaining: 3282.79, hasExpiry: true, nextExpiresAt: 1798732799000, errors: 0 }],
+  };
+  ctx.state.tokenSummary = {
+    days: 7,
+    summary: [{ platform: 'wb', total: 2, expiringWithinDays: 0, expired: 0, unknown: 0, accessExpiringWithinDays: 0, nextRefreshExpiresAt: 1800628406658 }],
+    alerts: [],
+  };
+  ctx.renderPlatformSummary('wb');
+  const sum = byId.get('platform-summary-wb').innerHTML;
+  assert.match(sum, /class="expiry"/);
+  assert.equal((sum.match(/class="exp-card"/g) || []).length, 2);
+  assert.match(sum, /7 天内积分到期/);
+  assert.match(sum, /7 天内令牌到期/);
+  assert.match(sum, /余额 3282\.79/);
+  assert.match(sum, /最近到期/);
+  assert.ok(!sum.includes('toksum'));
 });
 
 test('控制台四个平台面板结构一致（同为两栏，MiniMax 不特殊占满整行）', () => {
@@ -707,4 +727,16 @@ test('控制台四个平台面板结构一致（同为两栏，MiniMax 不特殊
   assert.ok(!PAGE.includes('cols--wide'), '不应再有给 MiniMax 单独占满整行的 cols--wide');
   const minimaxPanel = panels.find((m) => /data-accounts-card="minimax"/.test(m[0]))[0];
   assert.match(minimaxPanel, /<div class="cols">\s*<div class="card" data-accounts-card="minimax">/);
+});
+
+
+test('控制台过期汇总改为结构化卡片布局', () => {
+  assert.match(PAGE, /\.expiry\{display:grid/);
+  assert.match(PAGE, /\.exp-card/);
+  assert.match(PAGE, /function creditSummaryCardHtml/);
+  assert.match(PAGE, /function tokenSummaryCardHtml/);
+  assert.ok(!PAGE.includes('class="toksum"'), '不应再输出旧的单行 toksum');
+  // 表格有最小宽度和状态列最小宽度，窄卡片下不会把状态挤成一列
+  assert.match(PAGE, /\.list table\{width:100%;min-width:560px/);
+  assert.match(PAGE, /\.list td\.st\{min-width:110px\}/);
 });
