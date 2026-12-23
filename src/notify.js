@@ -508,10 +508,10 @@ async function notifyRun(env, result) {
 }
 
 /** 令牌过期 / 即将过期提醒：同一条签到结果通知渠道（含飞书） */
-async function notifyTokenAlerts(env, alerts) {
+async function notifyTokenAlerts(env, alerts, opts = {}) {
   const list = Array.isArray(alerts) ? alerts : [];
   if (!list.length) return { skipped: true, reason: '没有需要提醒的令牌' };
-  return notifyText(env, formatTokenAlerts(list));
+  return notifyText(env, formatTokenAlerts(list, Date.now(), opts));
 }
 
 export {

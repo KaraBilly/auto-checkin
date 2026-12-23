@@ -33,7 +33,7 @@ import {
   notifyTokenAlerts,
   saveNotifyConfig,
 } from './notify.js';
-import { warnDaysOf } from './token-expiry.js';
+import { DEFAULT_WARN_DAYS, summarizeTokenAlerts, warnDaysOf } from './token-expiry.js';
 
 /* ---------------- 绑定适配 ---------------- */
 
@@ -173,7 +173,18 @@ async function listPlatform(mod, env, origin) {
 
 /** 汇总四个平台里令牌已过期 / 即将过期的账号，供网页横幅与飞书通知共用 */
 async function collectTokenAlerts(env, origin) {
+  const { alerts } = await collectTokenSnapshot(env, origin);
+  return alerts;
+}
+
+/**
+ * 一次读取四个平台的账号，产出：
+ *   alerts  需要提醒的账号（已过期 / 已进入提醒窗口）
+ *   all     所有账号的令牌摘要（含未识别），用于按平台统计「N 天内多少要过期」
+ */
+async function collectTokenSnapshot(env, origin) {
   const alerts = [];
+  const all = [];
   for (const [key, mod, toEnv] of PLATFORMS) {
     let data;
     try {
@@ -184,27 +195,39 @@ async function collectTokenAlerts(env, origin) {
     for (const a of Array.isArray(data?.accounts) ? data.accounts : []) {
       const dead = a.lastState === 'token_dead' || a.tokenState === 'expired';
       const expiring = a.tokenState === 'expiring';
-      if (!dead && !expiring) continue;
-      alerts.push({
+      const item = {
         platform: key,
         id: a.id,
         label: a.label,
-        tokenState: dead ? 'expired' : 'expiring',
-        tokenLevel: dead ? 'expired' : a.tokenLevel || 'warn',
+        tokenState: dead ? 'expired' : expiring ? 'expiring' : a.tokenState || 'unknown',
+        tokenLevel: dead ? 'expired' : a.tokenLevel || '',
         tokenExpiresAt: a.tokenExpiresAt || null,
         tokenRemainingMs: a.tokenRemainingMs ?? null,
         lastState: a.lastState || '',
         lastMsg: a.lastMsg || '',
-      });
+      };
+      all.push(item);
+      if (dead || expiring) alerts.push(item);
     }
   }
-  return alerts;
+  return { alerts, all };
+}
+
+/** 按平台统计未来 N 天内会过期的令牌数量（默认 7 天，可由 TOKEN_EXPIRY_WARN_DAYS 覆盖） */
+async function collectTokenSummary(env, origin, days) {
+  const n = Number(days) > 0 ? Number(days) : warnDaysOf(env);
+  const { alerts, all } = await collectTokenSnapshot(env, origin);
+  // summary 按所有账号算：已过期 / N 天内即将过期 / 未识别到期时间
+  const summary = summarizeTokenAlerts(all, { days: n });
+  return { ...summary, alerts };
 }
 
 /** 同一账号同一天、同一级别只提醒一次；级别升级（如即将过期 → 已过期）当天也会再提醒 */
 async function checkTokenAlerts(env, origin) {
-  const alerts = await collectTokenAlerts(env, origin);
+  const { alerts, all } = await collectTokenSnapshot(env, origin);
   if (!alerts.length) return { skipped: true, alerts: [] };
+  const days = warnDaysOf(env);
+  const summary = summarizeTokenAlerts(all, { days });
 
   const kv = kvFor(env, 'alerts:');
   let sent = {};
@@ -222,7 +245,7 @@ async function checkTokenAlerts(env, origin) {
   });
   if (!fresh.length) return { skipped: true, alerts, notified: 0 };
 
-  const r = await notifyTokenAlerts(env, fresh);
+  const r = await notifyTokenAlerts(env, fresh, { days, summary: summary.platforms });
   // 没配通知渠道或渠道全失败时先不记账，下次还会再试
   if (!r.skipped && !r.errors) {
     const now = Date.now();
@@ -359,7 +382,15 @@ export default {
       if (path === '/api/token-alerts' && method === 'GET') {
         const a = requireAdmin(request, env);
         if (!a.ok) return a.res;
-        return json({ warningDays: warnDaysOf(env), alerts: await collectTokenAlerts(env, url.origin) });
+        const days = Number(url.searchParams.get('days')) || warnDaysOf(env);
+        const snap = await collectTokenSummary(env, url.origin, days);
+        return json({
+          warningDays: warnDaysOf(env),
+          days: snap.days,
+          summary: snap.platforms,
+          totals: snap.totals,
+          alerts: snap.alerts,
+        });
       }
 
       // 通知配置：读（脱敏）/ 写

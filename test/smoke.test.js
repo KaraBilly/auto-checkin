@@ -9,7 +9,7 @@ import app from '../src/app.js';
 import { FileKV } from '../src/kv.js';
 import { kvScope } from '../src/kvscope.js';
 import { feishuSign } from '../src/notify.js';
-import { classifyToken, formatTokenAlerts, jwtExpMs, normalizeExpiryMs } from '../src/token-expiry.js';
+import { classifyToken, formatTokenAlerts, jwtExpMs, normalizeExpiryMs, summarizeTokenAlerts } from '../src/token-expiry.js';
 import { matches, parseCron, Scheduler } from '../src/scheduler.js';
 import Minimax from '../src/platforms/minimax.js';
 import Qoder from '../src/platforms/qoder.js';
@@ -436,5 +436,49 @@ test('令牌过期提醒接口：无账号时为空', async () => {
     const body = await cron.json();
     assert.equal(body.tokenAlerts, undefined);
     assert.equal(body.tokenNotifyError, undefined);
+  });
+});
+
+
+test('按平台汇总 N 天内令牌到期数量', () => {
+  const now = Date.UTC(2026, 11, 23, 0, 0, 0);
+  const summary = summarizeTokenAlerts([
+    { platform: 'trae', id: '1', tokenState: 'ok', tokenExpiresAt: now + 2 * 86400e3 },
+    { platform: 'trae', id: '2', tokenState: 'expiring', tokenExpiresAt: now + 6 * 3600e3 },
+    { platform: 'wb', id: '3', tokenState: 'ok', tokenExpiresAt: now + 30 * 86400e3 },
+    { platform: 'wb', id: '4', tokenState: 'expired', lastState: 'token_dead' },
+    { platform: 'qoder', id: '5', tokenState: 'unknown' },
+    { platform: 'minimax', id: '6', tokenState: 'ok', tokenExpiresAt: now + 8 * 86400e3 },
+  ], { days: 7, now });
+  const row = (k) => summary.platforms.find((p) => p.platform === k);
+  assert.equal(row('trae').expiringWithinDays, 2);
+  assert.equal(row('wb').expired, 1);
+  assert.equal(row('qoder').unknown, 1);
+  assert.equal(row('minimax').expiringWithinDays, 0);
+  assert.equal(summary.totals.expiringWithinDays, 2);
+  assert.equal(summary.totals.expired, 1);
+  assert.equal(summary.totals.unknown, 1);
+
+  const text = formatTokenAlerts([
+    { platform: 'trae', id: '1', label: '主号', tokenState: 'expiring', tokenLevel: 'warn', tokenExpiresAt: now + 2 * 86400e3 },
+  ], now, { days: 7, summary: summary.platforms });
+  assert.match(text, /7 天内令牌过期情况/);
+  assert.match(text, /Trae 即将过期 2/);
+  assert.match(text, /WorkBuddy 已过期 1/);
+});
+
+test('令牌过期提醒接口返回按平台汇总', async () => {
+  await withEnv(async (env) => {
+    const res = await call(env, '/api/token-alerts?days=7');
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.days, 7);
+    assert.equal(data.summary.length, 4);
+    for (const p of data.summary) {
+      assert.equal(p.expiringWithinDays, 0);
+      assert.equal(p.expired, 0);
+      assert.equal(p.total, 0);
+    }
+    assert.equal(data.totals.total, 0);
   });
 });
