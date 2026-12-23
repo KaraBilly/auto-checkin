@@ -697,3 +697,14 @@ test('控制台脚本：四个平台共用渲染，WorkBuddy 有账号时正常�
   ctx.renderPlatform('wb', { accounts: [] });
   assert.match(byId.get('list-wb').innerHTML, /还没有账号/);
 });
+
+test('控制台四个平台面板结构一致（同为两栏，MiniMax 不特殊占满整行）', () => {
+  const panels = [...PAGE.matchAll(/<section class="panel" id="panel-([a-z]+)"[\s\S]*?<\/section>/g)];
+  assert.equal(panels.length, 4);
+  for (const [, key] of panels) {
+    assert.ok(PAGE.includes(`data-accounts-card="${key}"`), key);
+  }
+  assert.ok(!PAGE.includes('cols--wide'), '不应再有给 MiniMax 单独占满整行的 cols--wide');
+  const minimaxPanel = panels.find((m) => /data-accounts-card="minimax"/.test(m[0]))[0];
+  assert.match(minimaxPanel, /<div class="cols">\s*<div class="card" data-accounts-card="minimax">/);
+});
