@@ -483,10 +483,17 @@ function renderTokenSummary(d){
         var exp = Number(p.expiringWithinDays || 0);
         var dead = Number(p.expired || 0);
         var unknown = Number(p.unknown || 0);
+        var acc = Number(p.accessExpiringWithinDays || 0);
         var cls = dead ? ' is-bad' : (exp ? ' is-warn' : '');
         var text = dead ? (exp ? exp + ' 个即将过期，' + dead + ' 个已过期' : dead + ' 个已过期') : (exp ? exp + ' 个即将过期' : '无即将过期');
+        if(acc) text += '（另有 ' + acc + ' 个 access token 即将过期，会自动续期）';
         if(unknown) text += '（' + unknown + ' 个未识别到期时间）';
-        return '<span class="toksum-item">' + esc(p.name || p.platform) + ' <span class="toksum-num' + cls + '">' + esc(text) + '</span></span>';
+        var near = [];
+        function fmtExp(ms){ return new Date(Number(ms) + 8*3600e3).toISOString().slice(5,16).replace('T',' '); }
+        if(p.nextAccessExpiresAt) near.push('最近 access：' + fmtExp(p.nextAccessExpiresAt));
+        if(p.nextRefreshExpiresAt) near.push('最近 refresh：' + fmtExp(p.nextRefreshExpiresAt));
+        var nearText = near.length ? ' · ' + near.join(' / ') : '';
+        return '<span class="toksum-item">' + esc(p.name || p.platform) + ' <span class="toksum-num' + cls + '">' + esc(text) + '</span>' + esc(nearText) + '</span>';
       }).join('')
     + (Number(totals.expiringWithinDays || 0) + Number(totals.expired || 0) > 0
         ? '<span class="toksum-item">合计 <span class="toksum-num is-warn">' + (Number(totals.expiringWithinDays || 0) + Number(totals.expired || 0)) + '</span></span>'

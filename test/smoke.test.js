@@ -389,6 +389,9 @@ test('令牌过期时间解析与分级', () => {
   assert.equal(jwtExpMs('not-a-jwt'), 0);
   assert.equal(normalizeExpiryMs(sec), sec * 1000);
   assert.equal(normalizeExpiryMs(sec * 1000), sec * 1000);
+  // Qoder 返回 ISO 时间字符串；Trae 返回毫秒整数
+  assert.equal(normalizeExpiryMs('2027-12-18T13:41:56Z'), Date.parse('2027-12-18T13:41:56Z'));
+  assert.equal(normalizeExpiryMs('1813585338709'), 1813585338709);
 
   // 超过提醒窗口
   assert.equal(classifyToken({ expiresAt: now + 20 * 86400e3, now }).tokenState, 'ok');
@@ -448,16 +451,20 @@ test('按平台汇总 N 天内令牌到期数量', () => {
     { platform: 'wb', id: '3', tokenState: 'ok', tokenExpiresAt: now + 30 * 86400e3 },
     { platform: 'wb', id: '4', tokenState: 'expired', lastState: 'token_dead' },
     { platform: 'qoder', id: '5', tokenState: 'unknown' },
-    { platform: 'minimax', id: '6', tokenState: 'ok', tokenExpiresAt: now + 8 * 86400e3 },
+    { platform: 'minimax', id: '6', tokenState: 'ok', tokenExpiresAt: now + 8 * 86400e3, accessExpiresAt: now + 12 * 3600e3 },
   ], { days: 7, now });
   const row = (k) => summary.platforms.find((p) => p.platform === k);
   assert.equal(row('trae').expiringWithinDays, 2);
   assert.equal(row('wb').expired, 1);
   assert.equal(row('qoder').unknown, 1);
   assert.equal(row('minimax').expiringWithinDays, 0);
+  // access token 单独计数：会自动续期，但不和 refresh token 混在一起
+  assert.equal(row('minimax').accessExpiringWithinDays, 1);
+  assert.equal(row('minimax').nextAccessExpiresAt, now + 12 * 3600e3);
   assert.equal(summary.totals.expiringWithinDays, 2);
   assert.equal(summary.totals.expired, 1);
   assert.equal(summary.totals.unknown, 1);
+  assert.equal(summary.totals.accessExpiringWithinDays, 1);
 
   const text = formatTokenAlerts([
     { platform: 'trae', id: '1', label: '主号', tokenState: 'expiring', tokenLevel: 'warn', tokenExpiresAt: now + 2 * 86400e3 },
