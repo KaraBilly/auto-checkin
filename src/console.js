@@ -111,7 +111,6 @@ const PAGE = `<!DOCTYPE html>
 
   /* ---------- 卡片：只有一套 ---------- */
   .cols{display:grid;gap:var(--s-5);grid-template-columns:minmax(0,1fr) minmax(340px,400px);align-items:start}
-  .cols--wide>.card:first-child{grid-column:1/-1}
   .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:var(--s-5);min-width:0}
   .card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--s-3);
     flex-wrap:wrap;margin-bottom:var(--s-4)}
@@ -363,7 +362,7 @@ const PAGE = `<!DOCTYPE html>
     </section>
 
     <section class="panel" id="panel-minimax" role="tabpanel" aria-labelledby="tab-minimax" hidden>
-      <div class="cols cols--wide">
+      <div class="cols">
         <div class="card" data-accounts-card="minimax"></div>
         <div class="card">
           <div class="card-head"><h2>添加 MiniMax Code 账号</h2></div>
