@@ -5,6 +5,8 @@
  * 只把运行时的 KV 换成 src/kv.js 的文件实现，其余请求与签到流程保持原样。
  */
 
+import { classifyToken, jwtExpMs, warnDaysOf } from '../token-expiry.js';
+
 const WorkBuddy = (() => {
 const API = 'https://copilot.tencent.com';
 
@@ -249,8 +251,13 @@ async function fetchNickname(at) {
   }
 }
 
+/** 令牌（优先 refresh token）的过期时间，毫秒；没有可读的过期时间时返回 0 */
+function tokenExpiryOf(acct) {
+  return Number(acct?.tokenExpiresAt || 0) || jwtExpMs(acct?.refreshToken);
+}
+
 /** 把一条令牌落成账号记录（加密存 KV + 更新索引） */
-async function persistAccount(env, { refreshToken, label, accessToken }) {
+async function persistAccount(env, { refreshToken, label, accessToken, refreshExpiresIn }) {
   const id = randomId(9);
   let name = String(label ?? '').trim().slice(0, 40);
   if (!name && accessToken) name = await fetchNickname(accessToken);
@@ -260,6 +267,9 @@ async function persistAccount(env, { refreshToken, label, accessToken }) {
     id,
     label: name,
     refreshToken,
+    tokenExpiresAt: Number(refreshExpiresIn) > 0
+      ? Date.now() + Number(refreshExpiresIn) * 1000
+      : (jwtExpMs(refreshToken) || 0),
     createdAt: Date.now(),
     lastState: 'new',
     lastMsg: '尚未运行',
@@ -325,6 +335,11 @@ async function signinOne(env, acct, { force = false } = {}) {
 
   // 先落盘新令牌。哪怕后面签到失败，令牌链也不能断。
   acct.refreshToken = tokens.refreshToken;
+  if (tokens.refreshExpiresIn > 0) acct.tokenExpiresAt = now + tokens.refreshExpiresIn * 1000;
+  else {
+    const exp = jwtExpMs(tokens.refreshToken);
+    if (exp) acct.tokenExpiresAt = exp;
+  }
   acct.tokenRefreshedAt = now;
 
   let result;
@@ -450,7 +465,11 @@ async function handleLoginPoll(request, env) {
   const rt = String(r.tokens.refreshToken ?? '').trim();
   if (!rt) return json({ error: '登录成功但服务端没返回 refreshToken' }, 502);
 
-  const acct = await persistAccount(env, { refreshToken: rt, accessToken: r.tokens.accessToken });
+  const acct = await persistAccount(env, {
+    refreshToken: rt,
+    accessToken: r.tokens.accessToken,
+    refreshExpiresIn: Number(r.tokens.refreshExpiresIn) || 0,
+  });
   await env.WB_KV.delete(`login:${state}`);
   return json({ status: 'ok', id: acct.id, label: acct.label });
 }
@@ -471,6 +490,11 @@ async function handleList(request, env) {
       streak: a.streak ?? null,
       total: a.total ?? null,
       totalSigned: a.totalSigned ?? 0,
+      ...classifyToken({
+        expiresAt: tokenExpiryOf(a),
+        dead: a.lastState === 'token_dead',
+        warnDays: warnDaysOf(env),
+      }),
       // 永远不返回令牌，连指纹都不给
     });
   }

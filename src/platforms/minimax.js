@@ -11,6 +11,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { classifyToken, jwtExpMs, warnDaysOf } from '../token-expiry.js';
 
 const Minimax = (() => {
 const CLIENT_ID = 'mcode-public';
@@ -212,6 +213,7 @@ function parseTokenResponse(body, previousRefresh) {
   const refreshToken = str(body.refresh_token) || previousRefresh;
   const tokenType = str(body.token_type).toLowerCase();
   const expiresIn = num(body.expires_in);
+  const refreshExpiresIn = num(body.refresh_expires_in) || num(body.refreshExpiresIn);
   const claims = jwtClaims(accessToken);
   const scopes = scopeList(body.scope ?? claims?.scope ?? claims?.scp);
   if (!accessToken || !refreshToken || tokenType !== 'bearer' || !expiresIn || !scopes.includes(SCOPE)) {
@@ -221,6 +223,7 @@ function parseTokenResponse(body, previousRefresh) {
     accessToken,
     refreshToken,
     expiresIn,
+    refreshExpiresIn,
     subject: str(claims?.sub) || str(claims?.account_id),
   };
 }
@@ -251,6 +254,11 @@ async function refreshTokens(env, acct) {
   acct.accessToken = t.accessToken;
   acct.refreshToken = t.refreshToken;
   acct.expiresAtMs = Date.now() + t.expiresIn * 1000;
+  if (t.refreshExpiresIn > 0) acct.tokenExpiresAt = Date.now() + t.refreshExpiresIn * 1000;
+  else {
+    const exp = jwtExpMs(t.refreshToken);
+    if (exp) acct.tokenExpiresAt = exp;
+  }
   if (t.subject) acct.subject = t.subject;
   acct.tokenRefreshedAt = Date.now();
   await putAccount(env, acct);
@@ -615,6 +623,11 @@ async function handleList(request, env) {
       today,
       signedToday: a.lastOkDate === today,
       ranToday: a.lastRun ? bjDay(a.lastRun) === today : false,
+      ...classifyToken({
+        expiresAt: Number(a.tokenExpiresAt || 0) || jwtExpMs(a.refreshToken),
+        dead: a.lastState === 'token_dead',
+        warnDays: warnDaysOf(env),
+      }),
       // 令牌永不下发
     });
   }
@@ -720,7 +733,7 @@ async function handleLoginStart(request, env) {
   });
 }
 
-async function persistAccount(env, { accessToken, refreshToken, expiresIn, subject, region }) {
+async function persistAccount(env, { accessToken, refreshToken, expiresIn, refreshExpiresIn, subject, region }) {
   const id = randomId(9);
   const claims = jwtClaims(accessToken);
   const name = str(claims?.nickname) || str(claims?.name) || str(claims?.email);
@@ -733,6 +746,9 @@ async function persistAccount(env, { accessToken, refreshToken, expiresIn, subje
     accessToken,
     refreshToken,
     expiresAtMs: Date.now() + expiresIn * 1000,
+    tokenExpiresAt: Number(refreshExpiresIn) > 0
+      ? Date.now() + Number(refreshExpiresIn) * 1000
+      : (jwtExpMs(refreshToken) || 0),
     subject: subject || '',
     createdAt: Date.now(),
     lastState: 'new',

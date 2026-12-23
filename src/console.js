@@ -5,7 +5,7 @@
  * 深色 + 柠檬绿配色：一套按钮、一套卡片、一条细线。
  */
 
-const BUILD = '2026-12-10';
+const BUILD = '2026-12-23';
 
 const PAGE = `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -154,6 +154,13 @@ const PAGE = `<!DOCTYPE html>
     color:var(--muted);font-size:var(--t-label);font-weight:500;white-space:nowrap}
   .list .msg{margin-top:var(--s-1);color:var(--muted);font-size:var(--t-small)}
 
+  .alertbar{margin-top:var(--s-4);padding:var(--s-3) var(--s-4);border:1px solid rgba(201,138,0,.35);
+    border-radius:var(--r-md);background:rgba(201,138,0,.08);font-size:var(--t-small);line-height:1.7}
+  .alertbar--bad{border-color:rgba(214,69,69,.35);background:rgba(214,69,69,.07)}
+  .alertbar b{font-weight:500}
+  .alertbar ul{margin:var(--s-2) 0 0;padding-left:var(--s-5)}
+  .alertbar li{margin:var(--s-1) 0}
+  .tag+.tag{margin-left:var(--s-1)}
   .tag{display:inline-flex;align-items:center;gap:var(--s-2);padding:3px 8px;border-radius:var(--r-sm);
     background:rgba(16,20,24,.06);color:var(--ink);font:500 var(--t-label)/1.4 var(--font-text);white-space:nowrap}
   .tag::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--muted);flex:none}
@@ -293,6 +300,8 @@ const PAGE = `<!DOCTYPE html>
       <button type="button" class="tab" role="tab" id="tab-minimax" aria-controls="panel-minimax" aria-selected="false" data-tab="minimax">MiniMax Code <b id="cntMinimax">0</b></button>
     </nav>
 
+    <div class="alertbar" id="tokenAlerts" role="status" hidden></div>
+
     <section class="panel" id="panel-trae" role="tabpanel" aria-labelledby="tab-trae">
       <div class="cols">
         <div class="card">
@@ -430,6 +439,44 @@ function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g, function(c){
   return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];
 }); }
 function fmt(n){ return n==null||n==='' ? '—' : String(n); }
+
+/* ---------------- 令牌过期提醒（网页横幅 + 账号行小标） ---------------- */
+function tokenTagHtml(a){
+  // 已被服务端判成 token_dead 的账号，状态列本来就有「令牌失效」标签，不重复显示
+  if(a.lastState === 'token_dead') return '';
+  if(a.tokenState === 'expired') return '<span class="tag t-bad">令牌已过期</span>';
+  if(a.tokenState === 'expiring'){
+    var left = Number(a.tokenRemainingMs != null ? a.tokenRemainingMs : ((a.tokenExpiresAt || 0) - Date.now()));
+    var text = left <= 0 ? '令牌已过期' : (left < 3600000 ? '令牌即将过期' : (left < 86400000 ? '令牌 ' + Math.ceil(left/3600000) + ' 小时后过期' : '令牌 ' + Math.ceil(left/86400000) + ' 天后过期'));
+    return '<span class="tag ' + (a.tokenLevel === 'urgent' ? 't-bad' : 't-warn') + '">' + text + '</span>';
+  }
+  return '';
+}
+function tokenDetail(a){
+  var exp = Number(a.tokenExpiresAt || 0);
+  if(!exp) return (a.lastMsg || '令牌已失效，请重新添加账号');
+  var t = new Date(exp + 8*3600e3).toISOString().slice(5, 16).replace('T', ' ');
+  var left = exp - Date.now();
+  if(a.tokenState === 'expired' || left <= 0) return '已于 ' + t + ' 过期';
+  if(left < 3600000) return '不足 1 小时后过期（' + t + '）';
+  if(left < 86400000) return '约 ' + Math.ceil(left/3600000) + ' 小时后过期（' + t + '）';
+  return '约 ' + Math.ceil(left/86400000) + ' 天后过期（' + t + '）';
+}
+function renderTokenAlerts(d){
+  var box = $('#tokenAlerts');
+  if(!box) return;
+  var list = (d && d.alerts) || [];
+  if(!list.length){ box.hidden = true; box.innerHTML = ''; return; }
+  var names = API_URL.name || {};
+  var anyDead = list.some(function(a){ return a.tokenState === 'expired' || a.lastState === 'token_dead'; });
+  box.className = 'alertbar' + (anyDead ? ' alertbar--bad' : '');
+  box.innerHTML = '<b>' + (anyDead ? '有账号的登录令牌已失效或即将过期' : '有账号的登录令牌即将过期')
+    + '</b>：请到对应标签页重新添加账号，结果也会通过通知渠道提醒。'
+    + '<ul>' + list.map(function(a){
+        return '<li>' + esc(names[a.platform] || a.platform) + ' · ' + esc(a.label || a.id) + '：' + esc(tokenDetail(a)) + '</li>';
+      }).join('') + '</ul>';
+  box.hidden = false;
+}
 
 /* 状态由服务端按当天判定（signedToday / ranToday），前端不自行推测 */
 function bjToday(){
@@ -629,6 +676,7 @@ function logout(msg){
   $('#list-qoder').innerHTML = '<p class="empty">正在读取账号…</p>';
   $('#list-minimax').innerHTML = '<p class="empty">正在读取账号…</p>';
   $('#statAll').textContent = '—';
+  var ab = $('#tokenAlerts'); if(ab){ ab.hidden = true; ab.innerHTML = ''; }
   showErr('trae',''); showErr('wb',''); showErr('qoder',''); showErr('minimax','');
   setLoginErr(msg || '');
   $('#mainView').hidden = true;
@@ -654,7 +702,7 @@ function renderTrae(d){
         var gain = (a.lastState==='checked' && a.lastCredit!=null) ? '+' + a.lastCredit : '—';
         return '<tr>'
           + '<td class="labcell" data-label="备注">' + labCellHtml('trae', a.id, a.label) + '</td>'
-          + '<td class="st" data-label="状态">' + tagTrae(a, now)
+          + '<td class="st" data-label="状态">' + tagTrae(a, now) + tokenTagHtml(a)
             + (m ? '<div class="msg">' + esc(m) + '</div>' : '') + '</td>'
           + '<td class="num" data-label="本次">' + gain + '</td>'
           + '<td class="num" data-label="余额">' + fmt(a.credits) + '</td>'
@@ -683,7 +731,7 @@ function renderWb(d){
         var m = msgWb(a);
         return '<tr>'
           + '<td class="labcell" data-label="备注">' + labCellHtml('wb', a.id, a.label) + '</td>'
-          + '<td class="st" data-label="状态">' + tagWb(a)
+          + '<td class="st" data-label="状态">' + tagWb(a) + tokenTagHtml(a)
             + (m ? '<div class="msg">' + esc(m) + '</div>' : '') + '</td>'
           + '<td class="num" data-label="连签">' + (a.streak==null ? '—' : a.streak + ' 天') + '</td>'
           + '<td class="num" data-label="本期">' + fmt(a.total) + '</td>'
@@ -710,7 +758,7 @@ function renderQoder(d){
           + (intl ? '国际版' : '国内版') + '</span>';
         return '<tr>'
           + '<td class="labcell" data-label="备注">' + labCellHtml('qoder', a.id, a.label, rgn) + '</td>'
-          + '<td class="st" data-label="状态">' + tagQoder(a, now)
+          + '<td class="st" data-label="状态">' + tagQoder(a, now) + tokenTagHtml(a)
             + (m ? '<div class="msg">' + esc(m) + '</div>' : '') + '</td>'
           + '<td class="num" data-label="本次">' + gain + '</td>'
           + '<td class="num" data-label="累计">' + fmt(a.totalCredit) + '</td>'
@@ -735,7 +783,7 @@ function renderMinimax(d){
         var rgn = '<span class="rgn">' + (a.region === 'io' ? '国际版' : '国内版') + '</span>';
         return '<tr>'
           + '<td class="labcell" data-label="备注">' + labCellHtml('minimax', a.id, a.label, rgn) + '</td>'
-          + '<td class="st" data-label="状态">' + tagMinimax(a, now)
+          + '<td class="st" data-label="状态">' + tagMinimax(a, now) + tokenTagHtml(a)
             + (m ? '<div class="msg">' + esc(m) + '</div>' : '') + '</td>'
           + '<td class="num" data-label="连签">' + (a.streak==null ? '—' : a.streak + ' 天') + '</td>'
           + '<td class="num" data-label="本次">' + gain + '</td>'
@@ -844,7 +892,10 @@ function load(p){
 }
 
 function loadAll(){
-  return Promise.all([load('trae'), load('wb'), load('qoder'), load('minimax')]);
+  return Promise.all([
+    load('trae'), load('wb'), load('qoder'), load('minimax'),
+    api('/api/token-alerts').then(renderTokenAlerts).catch(function(){}),
+  ]);
 }
 
 function runOne(p){

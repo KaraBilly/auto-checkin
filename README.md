@@ -129,6 +129,7 @@ ssh my-server "cp ~/daily-checkin/data/kv.json ~/kv-backup.json" # 备份（密�
 | `FEISHU_WEBHOOK` / `FEISHU_SECRET` | | — | 飞书机器人通知 |
 | `QODER_MACHINE_TOKEN` / `QODER_MACHINE_CODE` / `QODER_MACHINE_TYPE` | | — | Qoder 设备通行证（UMID 三件套），**国际版必需**，见下文 |
 | `MINIMAX_DESKTOP_VERSION` | | `0.8.7` | MiniMax Code 客户端版本号，接口升级后可跟着调 |
+| `TOKEN_EXPIRY_WARN_DAYS` | | `7` | 令牌过期提前几天提醒（网页横幅 + 通知渠道） |
 
 ## 使用
 
@@ -229,6 +230,16 @@ MiniMax Code  ✅ 1/1
 
 通道全部失败不影响签到结果，错误只会记在接口返回的 `notifyError` 里。
 
+### 令牌过期提醒
+
+除签到结果外，服务还会检查四个平台每个账号的登录令牌（refresh token）过期时间：
+
+- **网页**：控制台顶栏下方会出现提醒横幅，列出已失效或即将过期的账号；账号行里也会显示「令牌即将过期 / 令牌已失效」小标。
+- **通知渠道**（飞书 / Telegram / QQ 机器人）：「签到全部账号」、定时签到和 `/cron` 跑完后，若存在已失效或即将过期的账号，会按已启用的渠道再发一条「⏰ 令牌过期提醒」，写明平台、账号、剩余时间和过期时间。
+- 提前提醒天数由 `TOKEN_EXPIRY_WARN_DAYS` 控制（默认 7 天，最后 1 天标为紧急）；同一账号同一天同一级别只提醒一次，级别升级（即将过期 → 已失效）当天会再提醒一次。
+- 各平台续期时拿到新的 refresh token 会同步更新过期时间；如果响应里没有可读的过期时间，则该账号不显示过期时间、也不会误报。
+- 也可以直接查询 `GET /api/token-alerts` 拿到当前提醒列表。
+
 ## API 概览
 
 | 路径 | 鉴权 | 说明 |
@@ -237,6 +248,7 @@ MiniMax Code  ✅ 1/1
 | `POST /cron` | `X-Cron-Secret` / `?key=` | 触发一轮签到（四平台依次）；自动签到关闭时返回 `{"skipped":true,"reason":"自动签到已关闭"}` |
 | `GET` `POST /api/settings` | admin | 自动签到开关与时间读写（保存后热生效） |
 | `GET` `POST /api/notify` | admin | 通知配置读写 |
+| `GET /api/token-alerts` | admin | 当前已失效 / 即将过期的令牌列表 |
 | `POST /api/notify/test` | admin | 按当前配置发测试通知 |
 | `POST /api/run-all` | admin | 四个平台一起签到（`?force=1` 强制） |
 | `/trae` `/wb` `/qoder` `/minimax` + `/api/*` | admin | 各平台账号管理（列表 / 登录 / 改名 / 删除 / 签到） |

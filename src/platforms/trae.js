@@ -5,6 +5,8 @@
  * 只把运行时的 KV 换成 src/kv.js 的文件实现，其余请求与签到流程保持原样。
  */
 
+import { classifyToken, jwtExpMs, warnDaysOf } from '../token-expiry.js';
+
 const Trae = (() => {
 const API = 'https://api.trae.cn';
 
@@ -299,6 +301,11 @@ function ugHeaders(token, acct) {
   return h;
 }
 
+/** 令牌（优先 refresh token）的过期时间，毫秒；没有可读的过期时间时返回 0 */
+function tokenExpiryOf(acct) {
+  return Number(acct?.tokenExpiresAt || 0) || jwtExpMs(acct?.refreshToken);
+}
+
 /** 从 JWT 里取过期时间（秒）。兼容自定义声明 TokenExpireAt（秒/毫秒都可能） */
 function jwtExp(token) {
   try {
@@ -538,6 +545,7 @@ async function signinOne(env, acct, { force = false } = {}) {
       acct.refreshToken = t.refreshToken;
       acct.accessToken = token;
       acct.accessExp = jwtExp(token);
+      acct.tokenExpiresAt = jwtExpMs(t.refreshToken) || acct.tokenExpiresAt || 0;
       acct.tokenRefreshedAt = now;
       await putAccount(env, acct); // 先落盘：令牌链不能断
     } catch (e) {
@@ -559,6 +567,7 @@ async function signinOne(env, acct, { force = false } = {}) {
       acct.refreshToken = t.refreshToken;
       acct.accessToken = token;
       acct.accessExp = jwtExp(token);
+      acct.tokenExpiresAt = jwtExpMs(t.refreshToken) || acct.tokenExpiresAt || 0;
       await putAccount(env, acct);
       res = await claim(token, acct);
     } catch (e) {
@@ -739,6 +748,11 @@ async function handleList(request, env) {
       cooldownUntil: Number(a.cooldownUntil || 0) > now ? a.cooldownUntil : 0,
       hasKeys: !!(a.privateKeyPem && a.publicKeyPem),
       hasDevice: !!String(a.deviceId || '').trim(),
+      ...classifyToken({
+        expiresAt: tokenExpiryOf(a),
+        dead: a.lastState === 'token_dead',
+        warnDays: warnDaysOf(env),
+      }),
       // 服务端当场判定，避免前端拿历史状态跨天残留
       today,
       signedToday: a.lastOkDate === today,
@@ -1044,6 +1058,7 @@ async function saveScannedAccount(env, { label, refreshToken, device, clientId, 
     id,
     label: String(label || '').trim().slice(0, 40) || `Trae-${String(device.deviceId || '').slice(-4)}`,
     refreshToken: rt,
+    tokenExpiresAt: jwtExpMs(rt) || 0,
     deviceId: String(device.deviceId || ''),
     machineId: String(device.machineId || ''),
     privateKeyPem: String(device.privateKeyPem || ''),
