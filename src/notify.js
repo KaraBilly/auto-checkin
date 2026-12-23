@@ -9,6 +9,7 @@
  */
 
 import { kvFor } from "./kvscope.js";
+import { formatTokenAlerts } from "./token-expiry.js";
 
 const NOTIFY_TIMEOUT = 12000;
 
@@ -483,9 +484,9 @@ function formatReport(result) {
   return lines.join('\n');
 }
 
-async function notifyRun(env, result) {
+/** 把一段文本发给所有已启用的渠道，返回统一结果形状 */
+async function notifyText(env, text) {
   const ch = await notifyChannels(env);
-  const text = formatReport(result);
   const jobs = [];
   for (const p of PROVIDERS) {
     const c = ch[p.key];
@@ -502,6 +503,17 @@ async function notifyRun(env, result) {
   return errors.length ? { errors } : { ok: true, channels: Object.keys(ch) };
 }
 
+async function notifyRun(env, result) {
+  return notifyText(env, formatReport(result));
+}
+
+/** 令牌过期 / 即将过期提醒：同一条签到结果通知渠道（含飞书） */
+async function notifyTokenAlerts(env, alerts) {
+  const list = Array.isArray(alerts) ? alerts : [];
+  if (!list.length) return { skipped: true, reason: '没有需要提醒的令牌' };
+  return notifyText(env, formatTokenAlerts(list));
+}
+
 export {
   QQ_OPENID_HELPER,
   PROVIDERS,
@@ -512,4 +524,5 @@ export {
   notifyChannels,
   notifyConfigForUi,
   notifyRun,
+  notifyTokenAlerts,
 };

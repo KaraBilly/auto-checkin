@@ -30,8 +30,10 @@ import {
   notifyChannels,
   notifyConfigForUi,
   notifyRun,
+  notifyTokenAlerts,
   saveNotifyConfig,
 } from './notify.js';
+import { warnDaysOf } from './token-expiry.js';
 
 /* ---------------- 绑定适配 ---------------- */
 
@@ -41,6 +43,7 @@ function traeEnv(env) {
     TRAE_MASTER_KEY: env.MASTER_KEY,
     ADMIN_TOKEN: env.ADMIN_TOKEN,
     CRON_SECRET: env.CRON_SECRET,
+    TOKEN_EXPIRY_WARN_DAYS: env.TOKEN_EXPIRY_WARN_DAYS,
   };
 }
 
@@ -50,6 +53,7 @@ function wbEnv(env) {
     WB_MASTER_KEY: env.MASTER_KEY,
     ADMIN_TOKEN: env.ADMIN_TOKEN,
     CRON_SECRET: env.CRON_SECRET,
+    TOKEN_EXPIRY_WARN_DAYS: env.TOKEN_EXPIRY_WARN_DAYS,
   };
 }
 
@@ -59,6 +63,7 @@ function qoderEnv(env) {
     QODER_MASTER_KEY: env.MASTER_KEY,
     ADMIN_TOKEN: env.ADMIN_TOKEN,
     CRON_SECRET: env.CRON_SECRET,
+    TOKEN_EXPIRY_WARN_DAYS: env.TOKEN_EXPIRY_WARN_DAYS,
     // UMID 三件套（可选）：让请求看起来来自一台真实客户端。
     // 由本机 Qoder 客户端 / qodercli 的 runtime-info 组件生成，服务端造不出来。
     QODER_MACHINE_TOKEN: env.QODER_MACHINE_TOKEN,
@@ -73,6 +78,7 @@ function minimaxEnv(env) {
     MINIMAX_MASTER_KEY: env.MASTER_KEY,
     ADMIN_TOKEN: env.ADMIN_TOKEN,
     CRON_SECRET: env.CRON_SECRET,
+    TOKEN_EXPIRY_WARN_DAYS: env.TOKEN_EXPIRY_WARN_DAYS,
     MINIMAX_DESKTOP_VERSION: env.MINIMAX_DESKTOP_VERSION,
   };
 }
@@ -153,6 +159,82 @@ async function runPlatform(mod, env, origin, force) {
   return data;
 }
 
+/** 以内部请求读某平台的账号列表 */
+async function listPlatform(mod, env, origin) {
+  const target = new URL('/api/list', origin);
+  const req = new Request(target.toString(), {
+    method: 'GET',
+    headers: { 'X-Admin-Token': String(env.ADMIN_TOKEN || '') },
+  });
+  const res = await mod.fetch(req, env, { waitUntil() {} });
+  const data = await res.json().catch(() => ({ error: 'HTTP ' + res.status }));
+  return data;
+}
+
+/** 汇总四个平台里令牌已过期 / 即将过期的账号，供网页横幅与飞书通知共用 */
+async function collectTokenAlerts(env, origin) {
+  const alerts = [];
+  for (const [key, mod, toEnv] of PLATFORMS) {
+    let data;
+    try {
+      data = await listPlatform(mod, toEnv(env), origin);
+    } catch {
+      continue;
+    }
+    for (const a of Array.isArray(data?.accounts) ? data.accounts : []) {
+      const dead = a.lastState === 'token_dead' || a.tokenState === 'expired';
+      const expiring = a.tokenState === 'expiring';
+      if (!dead && !expiring) continue;
+      alerts.push({
+        platform: key,
+        id: a.id,
+        label: a.label,
+        tokenState: dead ? 'expired' : 'expiring',
+        tokenLevel: dead ? 'expired' : a.tokenLevel || 'warn',
+        tokenExpiresAt: a.tokenExpiresAt || null,
+        tokenRemainingMs: a.tokenRemainingMs ?? null,
+        lastState: a.lastState || '',
+        lastMsg: a.lastMsg || '',
+      });
+    }
+  }
+  return alerts;
+}
+
+/** 同一账号同一天、同一级别只提醒一次；级别升级（如即将过期 → 已过期）当天也会再提醒 */
+async function checkTokenAlerts(env, origin) {
+  const alerts = await collectTokenAlerts(env, origin);
+  if (!alerts.length) return { skipped: true, alerts: [] };
+
+  const kv = kvFor(env, 'alerts:');
+  let sent = {};
+  try {
+    const raw = await kv.get('sent');
+    if (raw) sent = JSON.parse(raw) || {};
+  } catch {
+    sent = {};
+  }
+  const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+  const keyOf = (a) => a.platform + ':' + a.id;
+  const fresh = alerts.filter((a) => {
+    const prev = sent[keyOf(a)];
+    return !prev || prev.date !== today || prev.level !== a.tokenLevel;
+  });
+  if (!fresh.length) return { skipped: true, alerts, notified: 0 };
+
+  const r = await notifyTokenAlerts(env, fresh);
+  // 没配通知渠道或渠道全失败时先不记账，下次还会再试
+  if (!r.skipped && !r.errors) {
+    const now = Date.now();
+    for (const a of fresh) sent[keyOf(a)] = { date: today, level: a.tokenLevel, at: now };
+    // 清理已删除账号的旧记录，避免 KV 越积越大
+    const live = new Set(alerts.map(keyOf));
+    for (const k of Object.keys(sent)) if (!live.has(k)) delete sent[k];
+    await kv.put('sent', JSON.stringify(sent));
+  }
+  return { ...r, alerts, notified: fresh.length };
+}
+
 async function runAll(env, origin, force) {
   const out = {};
   for (const [key, mod, toEnv] of PLATFORMS) {
@@ -173,10 +255,20 @@ async function runAll(env, origin, force) {
   } catch (err) {
     result.notifyError = [String(err.message || err)];
   }
+  // 令牌过期提醒单独走一条：只在有临期/已失效账号时发送，按天去重
+  try {
+    const t = await checkTokenAlerts(env, origin);
+    if (t.alerts?.length) {
+      result.tokenAlerts = { count: t.alerts.length, notified: t.notified || 0 };
+      if (t.errors) result.tokenNotifyError = t.errors;
+    }
+  } catch (err) {
+    result.tokenNotifyError = [String(err.message || err)];
+  }
   return result;
 }
 
-export { runAll };
+export { runAll, collectTokenAlerts, checkTokenAlerts };
 
 /* ---------------- 入口 ---------------- */
 
@@ -263,6 +355,13 @@ export default {
         return json({ ok: true, auto, cron: raw, time: timeFromCron(raw), timezone: env.TZ || 'Asia/Shanghai' });
       }
 
+      // 当前令牌过期提醒列表（网页横幅与外部查询共用）
+      if (path === '/api/token-alerts' && method === 'GET') {
+        const a = requireAdmin(request, env);
+        if (!a.ok) return a.res;
+        return json({ warningDays: warnDaysOf(env), alerts: await collectTokenAlerts(env, url.origin) });
+      }
+
       // 通知配置：读（脱敏）/ 写
       if (path === '/api/notify' && method === 'GET') {
         const a = requireAdmin(request, env);
@@ -336,6 +435,11 @@ export default {
           }
         }
         await Promise.allSettled(pending);
+        try {
+          await checkTokenAlerts(env, 'http://internal');
+        } catch {
+          /* 提醒失败不影响签到 */
+        }
       })()
     );
   },

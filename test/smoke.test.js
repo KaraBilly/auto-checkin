@@ -9,6 +9,7 @@ import app from '../src/app.js';
 import { FileKV } from '../src/kv.js';
 import { kvScope } from '../src/kvscope.js';
 import { feishuSign } from '../src/notify.js';
+import { classifyToken, formatTokenAlerts, jwtExpMs, normalizeExpiryMs } from '../src/token-expiry.js';
 import { matches, parseCron, Scheduler } from '../src/scheduler.js';
 import Minimax from '../src/platforms/minimax.js';
 import Qoder from '../src/platforms/qoder.js';
@@ -375,4 +376,65 @@ test('调度器按分钟去重', () => {
 
   scheduler.tick(new Date(at.getTime() + 60_000));
   assert.equal(fired.length, 1);
+});
+
+
+test('令牌过期时间解析与分级', () => {
+  const now = Date.UTC(2026, 11, 23, 0, 0, 0);
+  const b64 = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+  const jwt = (exp) => b64({ alg: 'none' }) + '.' + b64({ exp }) + '.sig';
+  const sec = Math.floor((now + 3 * 86400e3) / 1000);
+
+  assert.equal(jwtExpMs(jwt(sec)), sec * 1000);
+  assert.equal(jwtExpMs('not-a-jwt'), 0);
+  assert.equal(normalizeExpiryMs(sec), sec * 1000);
+  assert.equal(normalizeExpiryMs(sec * 1000), sec * 1000);
+
+  // 超过提醒窗口
+  assert.equal(classifyToken({ expiresAt: now + 20 * 86400e3, now }).tokenState, 'ok');
+  // 7 天内
+  const warn = classifyToken({ expiresAt: now + 3 * 86400e3, now, warnDays: 7 });
+  assert.equal(warn.tokenState, 'expiring');
+  assert.equal(warn.tokenLevel, 'warn');
+  // 最后 1 天
+  const urgent = classifyToken({ expiresAt: now + 5 * 3600e3, now, warnDays: 7 });
+  assert.equal(urgent.tokenState, 'expiring');
+  assert.equal(urgent.tokenLevel, 'urgent');
+  // 已过期 / 被服务端判失效
+  assert.equal(classifyToken({ expiresAt: now - 1, now }).tokenState, 'expired');
+  assert.equal(classifyToken({ expiresAt: 0, dead: true, now }).tokenState, 'expired');
+  // 没有过期时间不误报
+  assert.equal(classifyToken({ expiresAt: 0, now }).tokenState, 'unknown');
+
+  const text = formatTokenAlerts([
+    { platform: 'qoder', id: '1', label: '备用号', tokenState: 'expired', tokenLevel: 'expired', tokenExpiresAt: now - 86400e3 },
+    { platform: 'trae', id: '2', label: '主号', tokenState: 'expiring', tokenLevel: 'warn', tokenExpiresAt: now + 2 * 86400e3 },
+  ], now);
+  assert.match(text, /令牌过期提醒/);
+  assert.match(text, /Trae/);
+  assert.match(text, /主号/);
+  assert.match(text, /Qoder/);
+  assert.match(text, /备用号/);
+  assert.match(text, /已过期/);
+});
+
+test('令牌过期提醒接口：无账号时为空', async () => {
+  await withEnv(async (env) => {
+    const res = await call(env, '/api/token-alerts');
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.deepEqual(data.alerts, []);
+    assert.equal(data.warningDays, 7);
+
+    // 没有账号也没配渠道时，签到后的提醒检查安静跳过
+    const cron = await app.fetch(
+      new Request('http://checkin.local/cron', { method: 'POST', headers: { 'X-Cron-Secret': 'test-cron' } }),
+      env,
+      { waitUntil() {} }
+    );
+    assert.equal(cron.status, 200);
+    const body = await cron.json();
+    assert.equal(body.tokenAlerts, undefined);
+    assert.equal(body.tokenNotifyError, undefined);
+  });
 });

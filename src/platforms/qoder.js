@@ -5,6 +5,8 @@
  * 只把运行时的 KV 换成 src/kv.js 的文件实现，其余请求与签到流程保持原样。
  */
 
+import { classifyToken, jwtExpMs, warnDaysOf } from '../token-expiry.js';
+
 const Qoder = (() => {
 /* 国内版与国际版同构：授权页、设备令牌轮询、续期、活动领取路径都一样，
    差别只在域名和接口语言。国际版的活动接口在 openapi.qoder.sh。 */
@@ -92,6 +94,27 @@ function timingSafeEqual(a, b) {
   let diff = 0;
   for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
   return diff === 0;
+}
+
+/** 令牌（优先 refresh token）的过期时间，毫秒；没有可读的过期时间时返回 0 */
+function tokenExpiryOf(acct) {
+  const stored = Number(acct?.tokenExpiresAt || 0);
+  const fromRefresh = jwtExpMs(acct?.refreshToken);
+  if (stored) return stored;
+  if (fromRefresh) return fromRefresh;
+  // 没有 refresh token 时 access token 就是唯一凭据，才看它的过期时间
+  return String(acct?.refreshToken || '').trim() ? 0 : jwtExpMs(acct?.accessToken);
+}
+
+/** 续期响应里 refresh token 的有效期：支持 refresh_expires_in 等字段与 JWT exp */
+function refreshExpiryFrom(d, refreshToken, now = Date.now()) {
+  const raw = Number(d?.refresh_expires_in ?? d?.refreshExpiresIn ?? d?.refresh_token_expires_in ?? 0);
+  if (Number.isFinite(raw) && raw > 0) {
+    if (raw > 1e12) return Math.round(raw);
+    if (raw > 1e10) return Math.round(raw * 1000);
+    return now + Math.round(raw * 1000);
+  }
+  return jwtExpMs(refreshToken);
 }
 
 /* 令牌若是 JWT，载荷里可能带昵称；只当备注用，不校验签名 */
@@ -365,6 +388,7 @@ async function persistAccount(env, { accessToken, refreshToken, userId, email, m
     region: reg.key,
     accessToken: String(accessToken || ''),
     refreshToken: String(refreshToken || ''),
+    tokenExpiresAt: jwtExpMs(refreshToken) || (String(refreshToken || '').trim() ? 0 : jwtExpMs(accessToken)) || 0,
     userId: String(userId || ''),
     machineId: String(machineId || ''),
     createdAt: Date.now(),
@@ -414,6 +438,8 @@ async function refreshAccount(acct) {
   acct.accessToken = token;
   const nr = String(d.refresh_token || d.refreshToken || '').trim();
   if (nr) acct.refreshToken = nr;
+  const exp = refreshExpiryFrom(d, acct.refreshToken);
+  if (exp) acct.tokenExpiresAt = exp;
   acct.tokenRefreshedAt = Date.now();
   return token;
 }
@@ -679,6 +705,11 @@ async function handleList(request, env) {
       signedToday: a.lastOkDate === today,
       ranToday: a.lastRun ? bjDay(a.lastRun) === today : false,
       via: a.via || '',
+      ...classifyToken({
+        expiresAt: tokenExpiryOf(a),
+        dead: a.lastState === 'token_dead',
+        warnDays: warnDaysOf(env),
+      }),
       // 令牌永不下发
     });
   }
