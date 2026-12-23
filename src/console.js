@@ -302,32 +302,16 @@ const PAGE = `<!DOCTYPE html>
     </header>
 
     <nav class="tabs" role="tablist" aria-label="平台">
-      <button type="button" class="tab" role="tab" id="tab-trae" aria-controls="panel-trae" aria-selected="true" data-tab="trae">Trae <b id="cntTrae">0</b></button>
-      <button type="button" class="tab" role="tab" id="tab-wb" aria-controls="panel-wb" aria-selected="false" data-tab="wb">WorkBuddy <b id="cntWb">0</b></button>
-      <button type="button" class="tab" role="tab" id="tab-qoder" aria-controls="panel-qoder" aria-selected="false" data-tab="qoder">Qoder <b id="cntQoder">0</b></button>
-      <button type="button" class="tab" role="tab" id="tab-minimax" aria-controls="panel-minimax" aria-selected="false" data-tab="minimax">MiniMax Code <b id="cntMinimax">0</b></button>
+      <button type="button" class="tab" role="tab" id="tab-trae" aria-controls="panel-trae" aria-selected="true" data-tab="trae">Trae <b id="cnt-trae">0</b></button>
+      <button type="button" class="tab" role="tab" id="tab-wb" aria-controls="panel-wb" aria-selected="false" data-tab="wb">WorkBuddy <b id="cnt-wb">0</b></button>
+      <button type="button" class="tab" role="tab" id="tab-qoder" aria-controls="panel-qoder" aria-selected="false" data-tab="qoder">Qoder <b id="cnt-qoder">0</b></button>
+      <button type="button" class="tab" role="tab" id="tab-minimax" aria-controls="panel-minimax" aria-selected="false" data-tab="minimax">MiniMax Code <b id="cnt-minimax">0</b></button>
     </nav>
 
-    <div class="toksum" id="creditSummary" hidden></div>
-    <div class="toksum" id="tokenSummary" hidden></div>
-    <div class="alertbar" id="tokenAlerts" role="status" hidden></div>
 
     <section class="panel" id="panel-trae" role="tabpanel" aria-labelledby="tab-trae">
       <div class="cols">
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <h2>Trae 账号</h2>
-              <p class="meta">上次运行 <span id="lastRun-trae">—</span></p>
-            </div>
-            <div class="row">
-              <button type="button" class="btn btn--primary" data-run="trae">立即签到</button>
-              <button type="button" class="btn btn--secondary" data-refresh="trae">刷新列表</button>
-            </div>
-          </div>
-          <div class="err" id="err-trae"></div>
-          <div class="list" id="list-trae"><p class="empty">正在读取账号…</p></div>
-        </div>
+        <div class="card" data-accounts-card="trae"></div>
         <div class="card">
           <div class="card-head"><h2>添加 Trae 账号</h2></div>
           <div class="row">
@@ -351,20 +335,7 @@ const PAGE = `<!DOCTYPE html>
 
     <section class="panel" id="panel-wb" role="tabpanel" aria-labelledby="tab-wb" hidden>
       <div class="cols">
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <h2>WorkBuddy 账号</h2>
-              <p class="meta">上次运行 <span id="lastRun-wb">—</span></p>
-            </div>
-            <div class="row">
-              <button type="button" class="btn btn--primary" data-run="wb">立即签到</button>
-              <button type="button" class="btn btn--secondary" data-refresh="wb">刷新列表</button>
-            </div>
-          </div>
-          <div class="err" id="err-wb"></div>
-          <div class="list" id="list-wb"><p class="empty">正在读取账号…</p></div>
-        </div>
+        <div class="card" data-accounts-card="wb"></div>
         <div class="card">
           <div class="card-head"><h2>添加 WorkBuddy 账号</h2></div>
           <div class="row">
@@ -378,20 +349,7 @@ const PAGE = `<!DOCTYPE html>
 
     <section class="panel" id="panel-qoder" role="tabpanel" aria-labelledby="tab-qoder" hidden>
       <div class="cols">
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <h2>Qoder 账号</h2>
-              <p class="meta">上次运行 <span id="lastRun-qoder">—</span></p>
-            </div>
-            <div class="row">
-              <button type="button" class="btn btn--primary" data-run="qoder">立即签到</button>
-              <button type="button" class="btn btn--secondary" data-refresh="qoder">刷新列表</button>
-            </div>
-          </div>
-          <div class="err" id="err-qoder"></div>
-          <div class="list" id="list-qoder"><p class="empty">正在读取账号…</p></div>
-        </div>
+        <div class="card" data-accounts-card="qoder"></div>
         <div class="card">
           <div class="card-head"><h2>添加 Qoder 账号</h2></div>
           <div class="row">
@@ -406,20 +364,7 @@ const PAGE = `<!DOCTYPE html>
 
     <section class="panel" id="panel-minimax" role="tabpanel" aria-labelledby="tab-minimax" hidden>
       <div class="cols cols--wide">
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <h2>MiniMax Code 账号</h2>
-              <p class="meta">上次运行 <span id="lastRun-minimax">—</span></p>
-            </div>
-            <div class="row">
-              <button type="button" class="btn btn--primary" data-run="minimax">立即签到</button>
-              <button type="button" class="btn btn--secondary" data-refresh="minimax">刷新列表</button>
-            </div>
-          </div>
-          <div class="err" id="err-minimax"></div>
-          <div class="list" id="list-minimax"><p class="empty">正在读取账号…</p></div>
-        </div>
+        <div class="card" data-accounts-card="minimax"></div>
         <div class="card">
           <div class="card-head"><h2>添加 MiniMax Code 账号</h2></div>
           <div class="row">
@@ -443,14 +388,103 @@ const PAGE = `<!DOCTYPE html>
 <script>
 var $ = function(s){ return document.querySelector(s); };
 var PWD_KEY = 'signin-admin-pwd';
-var state = { tok:'', tab:'trae', data:{ trae:null, wb:null, qoder:null, minimax:null } };
+var state = { tok:'', tab:'trae', data:{ trae:null, wb:null, qoder:null, minimax:null }, tokenSummary:null, creditSummary:null };
 
 function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g, function(c){
   return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];
 }); }
 function fmt(n){ return n==null||n==='' ? '—' : String(n); }
 
-/* ---------------- 令牌过期提醒（网页横幅 + 账号行小标） ---------------- */
+/* ---------------- 平台配置：四个平台共用同一套页面结构与渲染逻辑 ---------------- */
+var PLATFORMS = {
+  trae: {
+    name: 'Trae',
+    title: 'Trae 账号',
+    empty: '还没有账号，用右边的扫码登录添加一个。',
+    tagOpts: { pending: true, missingKey: true, cooldownLabel: '限流' },
+    columns: [
+      { label: '本次', cls: 'num', html: function(a){ return gainHtml(a); } },
+      { label: '余额', cls: 'num', html: function(a){ return fmt(a.credits); } }
+    ]
+  },
+  wb: {
+    name: 'WorkBuddy',
+    title: 'WorkBuddy 账号',
+    empty: '还没有账号，用右边的扫码登录添加一个。',
+    tagOpts: { cooldown: false },
+    columns: [
+      { label: '连签', cls: 'num', html: function(a){ return a.streak == null ? '—' : a.streak + ' 天'; } },
+      { label: '本期', cls: 'num', html: function(a){ return fmt(a.total); } }
+    ],
+    prepare: function(d){
+      // WorkBuddy 的列表接口只返回 lastOkDate / lastRun，这里按当天现算今日状态
+      var today = bjToday();
+      d.accounts.forEach(function(a){
+        a.signedToday = a.lastOkDate === today;
+        a.ranToday = !!a.lastRun && a.lastRun.slice(0, 10) === today;
+      });
+    }
+  },
+  qoder: {
+    name: 'Qoder',
+    title: 'Qoder 账号',
+    empty: '还没有账号，用右边的国内版或国际版按钮添加一个。',
+    tagOpts: { pending: true, wait: true, signedAny: true, cooldownLabel: '限流' },
+    columns: [
+      { label: '本次', cls: 'num', html: function(a){ return gainHtml(a); } },
+      { label: '累计', cls: 'num', html: function(a){ return fmt(a.totalCredit); } }
+    ],
+    chip: function(a){
+      var intl = a.region === 'intl';
+      return '<span class="rgn" title="' + (intl ? '国际版 qoder.com' : '国内版 qoder.com.cn') + '">'
+        + (intl ? '国际版' : '国内版') + '</span>';
+    }
+  },
+  minimax: {
+    name: 'MiniMax Code',
+    title: 'MiniMax Code 账号',
+    empty: '还没有账号，用右边的设备码登录添加一个。',
+    tagOpts: { wait: true, cooldownLabel: '冷却' },
+    columns: [
+      { label: '连签', cls: 'num', html: function(a){ return a.streak == null ? '—' : a.streak + ' 天'; } },
+      { label: '本次', cls: 'num', html: function(a){ return gainHtml(a); } },
+      { label: '累计', cls: 'num', html: function(a){ return fmt(a.totalCredit); } }
+    ],
+    chip: function(a){
+      return '<span class="rgn">' + (a.region === 'io' ? '国际版' : '国内版') + '</span>';
+    }
+  }
+};
+var PLATFORM_KEYS = Object.keys(PLATFORMS);
+
+function gainHtml(a){
+  return (a.lastState === 'checked' && a.lastCredit != null) ? '+' + a.lastCredit : '—';
+}
+
+function platformTag(a, now, o){
+  o = o || {};
+  if(a.signedToday) return '<span class="tag t-ok">已签</span>';
+  if(o.cooldown !== false && a.cooldownUntil && a.cooldownUntil > now){
+    return '<span class="tag t-warn">' + (o.cooldownLabel || '限流') + ' ' + Math.ceil((a.cooldownUntil - now) / 60000) + ' 分钟</span>';
+  }
+  if(a.lastState === 'token_dead') return '<span class="tag t-bad">令牌失效</span>';
+  if(o.pending && a.lastState === 'pending' && a.ranToday) return '<span class="tag t-warn">待确认</span>';
+  if(a.lastState === 'error' && a.ranToday) return '<span class="tag t-bad">签到失败</span>';
+  if(o.wait && a.lastState === 'wait' && a.ranToday) return '<span class="tag t-idle">无可领</span>';
+  if(o.missingKey && !a.hasKeys) return '<span class="tag t-warn">缺设备密钥</span>';
+  return '<span class="tag t-idle">今日未签</span>';
+}
+function platformMsg(a, o){
+  o = o || {};
+  if(a.signedToday) return (o.signedAny || a.lastState === 'checked') ? (a.lastMsg || '') : '';
+  if(a.lastState === 'token_dead') return a.lastMsg || '';
+  if(a.lastState === 'error' && a.ranToday) return a.lastMsg || '';
+  if(o.pending && a.lastState === 'pending' && a.ranToday) return a.lastMsg || '';
+  if(o.wait && a.lastState === 'wait') return a.lastMsg || '';
+  return '';
+}
+
+/* ---------------- 令牌 / 积分过期提醒（按平台显示在各自卡片里） ---------------- */
 function tokenTagHtml(a){
   // 已被服务端判成 token_dead 的账号，状态列本来就有「令牌失效」标签，不重复显示
   if(a.lastState === 'token_dead') return '';
@@ -465,167 +499,87 @@ function tokenTagHtml(a){
 function tokenDetail(a){
   var exp = Number(a.tokenExpiresAt || 0);
   if(!exp) return (a.lastMsg || '令牌已失效，请重新添加账号');
-  var t = new Date(exp + 8*3600e3).toISOString().slice(5, 16).replace('T', ' ');
+  var t = bjShort(exp);
   var left = exp - Date.now();
   if(a.tokenState === 'expired' || left <= 0) return '已于 ' + t + ' 过期';
   if(left < 3600000) return '不足 1 小时后过期（' + t + '）';
   if(left < 86400000) return '约 ' + Math.ceil(left/3600000) + ' 小时后过期（' + t + '）';
   return '约 ' + Math.ceil(left/86400000) + ' 天后过期（' + t + '）';
 }
-function renderCreditSummary(d){
-  var box = $('#creditSummary');
-  if(!box) return;
-  var days = (d && d.days) || (d && d.warningDays) || 7;
-  var rows = (d && d.summary) || [];
-  if(!rows.length){ box.hidden = true; box.innerHTML = ''; return; }
-  var totals = (d && d.totals) || {};
-  function fmtNum(n){
-    var v = Number(n || 0);
-    if(!v) return '0';
-    return String(Math.round(v * 100) / 100);
-  }
-  function fmtExp(ms){ return new Date(Number(ms) + 8*3600e3).toISOString().slice(5,16).replace('T',' '); }
-  box.innerHTML = '<b>' + esc(days) + ' 天内积分到期</b>'
-    + rows.map(function(p){
-        var exp = Number(p.expiringCredits || 0);
-        var dead = Number(p.expiredCredits || 0);
-        var total = Number(p.totalRemaining || 0);
-        var hasExp = !!p.hasExpiry;
-        var errs = Number(p.errors || 0);
-        var cls = dead ? ' is-bad' : (exp ? ' is-warn' : '');
-        var text;
-        if(exp) text = fmtNum(exp) + ' 积分即将过期';
-        else if(!p.accounts) text = '无账号';
-        else if(!hasExp && total > 0) text = '无到期信息（余额 ' + fmtNum(total) + '）';
-        else text = '无即将过期';
-        if(dead) text += '（已过期 ' + fmtNum(dead) + '）';
-        if(errs) text += '（' + errs + ' 个账号读取失败）';
-        var near = p.nextExpiresAt ? ' · 最近到期：' + fmtExp(p.nextExpiresAt) : '';
-        return '<span class="toksum-item">' + esc(p.name || p.platform) + ' <span class="toksum-num' + cls + '">' + esc(text) + '</span>' + esc(near) + '</span>';
-      }).join('')
-    + (Number(totals.expiringCredits || 0) > 0
-        ? '<span class="toksum-item">合计 <span class="toksum-num is-warn">' + fmtNum(totals.expiringCredits) + ' 积分</span></span>'
-        : '');
-  box.hidden = false;
+function bjShort(ms){
+  return new Date(Number(ms) + 8*3600e3).toISOString().slice(5, 16).replace('T', ' ');
 }
-function renderTokenSummary(d){
-  var box = $('#tokenSummary');
-  if(!box) return;
-  var days = (d && d.days) || (d && d.warningDays) || 7;
-  var rows = (d && d.summary) || [];
-  if(!rows.length){ box.hidden = true; box.innerHTML = ''; return; }
-  var totals = (d && d.totals) || {};
-  box.innerHTML = '<b>' + esc(days) + ' 天内令牌到期</b>'
-    + rows.map(function(p){
-        var exp = Number(p.expiringWithinDays || 0);
-        var dead = Number(p.expired || 0);
-        var unknown = Number(p.unknown || 0);
-        var acc = Number(p.accessExpiringWithinDays || 0);
-        var cls = dead ? ' is-bad' : (exp ? ' is-warn' : '');
-        var text = dead ? (exp ? exp + ' 个即将过期，' + dead + ' 个已过期' : dead + ' 个已过期') : (exp ? exp + ' 个即将过期' : '无即将过期');
-        if(acc) text += '（另有 ' + acc + ' 个 access token 即将过期，会自动续期）';
-        if(unknown) text += '（' + unknown + ' 个未识别到期时间）';
-        var near = [];
-        function fmtExp(ms){ return new Date(Number(ms) + 8*3600e3).toISOString().slice(5,16).replace('T',' '); }
-        if(p.nextAccessExpiresAt) near.push('最近 access：' + fmtExp(p.nextAccessExpiresAt));
-        if(p.nextRefreshExpiresAt) near.push('最近 refresh：' + fmtExp(p.nextRefreshExpiresAt));
-        var nearText = near.length ? ' · ' + near.join(' / ') : '';
-        return '<span class="toksum-item">' + esc(p.name || p.platform) + ' <span class="toksum-num' + cls + '">' + esc(text) + '</span>' + esc(nearText) + '</span>';
-      }).join('')
-    + (Number(totals.expiringWithinDays || 0) + Number(totals.expired || 0) > 0
-        ? '<span class="toksum-item">合计 <span class="toksum-num is-warn">' + (Number(totals.expiringWithinDays || 0) + Number(totals.expired || 0)) + '</span></span>'
-        : '');
-  box.hidden = false;
+function fmtNum(n){
+  var v = Number(n || 0);
+  if(!v) return '0';
+  return String(Math.round(v * 100) / 100);
 }
-function renderTokenAlerts(d){
-  var box = $('#tokenAlerts');
-  if(!box) return;
-  renderTokenSummary(d);
-  var list = (d && d.alerts) || [];
-  if(!list.length){ box.hidden = true; box.innerHTML = ''; return; }
-  var names = API_URL.name || {};
+function creditSummaryItemHtml(p, days){
+  var exp = Number(p.expiringCredits || 0);
+  var dead = Number(p.expiredCredits || 0);
+  var total = Number(p.totalRemaining || 0);
+  var hasExp = !!p.hasExpiry;
+  var errs = Number(p.errors || 0);
+  var cls = dead ? ' is-bad' : (exp ? ' is-warn' : '');
+  var text;
+  if(exp) text = fmtNum(exp) + ' 积分即将过期';
+  else if(!p.accounts) text = '无账号';
+  else if(!hasExp && total > 0) text = '无到期信息（余额 ' + fmtNum(total) + '）';
+  else text = '无即将过期';
+  if(dead) text += '（已过期 ' + fmtNum(dead) + '）';
+  if(errs) text += '（' + errs + ' 个账号读取失败）';
+  var near = p.nextExpiresAt ? ' · 最近到期：' + bjShort(p.nextExpiresAt) : '';
+  return '<div class="toksum">'
+    + '<b>' + esc(days) + ' 天内积分到期</b>'
+    + '<span class="toksum-item">积分 <span class="toksum-num' + cls + '">' + esc(text) + '</span>' + esc(near) + '</span>'
+    + '</div>';
+}
+function tokenSummaryItemHtml(p, days){
+  var exp = Number(p.expiringWithinDays || 0);
+  var dead = Number(p.expired || 0);
+  var unknown = Number(p.unknown || 0);
+  var acc = Number(p.accessExpiringWithinDays || 0);
+  var cls = dead ? ' is-bad' : (exp ? ' is-warn' : '');
+  var text = dead ? (exp ? exp + ' 个即将过期，' + dead + ' 个已过期' : dead + ' 个已过期') : (exp ? exp + ' 个即将过期' : '无即将过期');
+  if(acc) text += '（另有 ' + acc + ' 个 access token 即将过期，会自动续期）';
+  if(unknown) text += '（' + unknown + ' 个未识别到期时间）';
+  var near = [];
+  if(p.nextAccessExpiresAt) near.push('最近 access：' + bjShort(p.nextAccessExpiresAt));
+  if(p.nextRefreshExpiresAt) near.push('最近 refresh：' + bjShort(p.nextRefreshExpiresAt));
+  return '<div class="toksum">'
+    + '<b>' + esc(days) + ' 天内令牌到期</b>'
+    + '<span class="toksum-item">令牌 <span class="toksum-num' + cls + '">' + esc(text) + '</span>'
+    + (near.length ? esc(' · ' + near.join(' / ')) : '') + '</span>'
+    + '</div>';
+}
+function tokenAlertsHtml(platform, d){
+  var list = ((d && d.alerts) || []).filter(function(a){ return a.platform === platform; });
+  if(!list.length) return '';
   var anyDead = list.some(function(a){ return a.tokenState === 'expired' || a.lastState === 'token_dead'; });
-  box.className = 'alertbar' + (anyDead ? ' alertbar--bad' : '');
-  box.innerHTML = '<b>' + (anyDead ? '有账号的登录令牌已失效或即将过期' : '有账号的登录令牌即将过期')
-    + '</b>：请到对应标签页重新添加账号，结果也会通过通知渠道提醒。'
+  return '<div class="alertbar' + (anyDead ? ' alertbar--bad' : '') + '" role="status">'
+    + '<b>' + (anyDead ? '有账号的登录令牌已失效或即将过期' : '有账号的登录令牌即将过期') + '</b>：请重新添加对应账号，结果也会通过通知渠道提醒。'
     + '<ul>' + list.map(function(a){
-        return '<li>' + esc(names[a.platform] || a.platform) + ' · ' + esc(a.label || a.id) + '：' + esc(tokenDetail(a)) + '</li>';
-      }).join('') + '</ul>';
-  box.hidden = false;
+        return '<li>' + esc(a.label || a.id) + '：' + esc(tokenDetail(a)) + '</li>';
+      }).join('') + '</ul></div>';
 }
 
-/* 状态由服务端按当天判定（signedToday / ranToday），前端不自行推测 */
-function bjToday(){
-  return new Date(Date.now() + 8*3600e3).toISOString().slice(0,10);
-}
-
-function tagTrae(a, now){
-  if(a.signedToday) return '<span class="tag t-ok">已签</span>';
-  if(a.cooldownUntil && a.cooldownUntil > now){
-    return '<span class="tag t-warn">限流 ' + Math.ceil((a.cooldownUntil-now)/60000) + ' 分钟</span>';
+/* 把过期汇总和提醒渲染到对应平台卡片里 */
+function renderPlatformSummary(p){
+  var box = $('#platform-summary-' + p);
+  if(!box) return;
+  var html = '';
+  var credit = state.creditSummary;
+  if(credit && Array.isArray(credit.summary)){
+    var cRow = credit.summary.filter(function(x){ return x.platform === p; })[0];
+    if(cRow) html += creditSummaryItemHtml(cRow, credit.days || credit.warningDays || 7);
   }
-  if(a.lastState==='token_dead') return '<span class="tag t-bad">令牌失效</span>';
-  if(a.lastState==='pending' && a.ranToday) return '<span class="tag t-warn">待确认</span>';
-  if(a.lastState==='error' && a.ranToday) return '<span class="tag t-bad">签到失败</span>';
-  if(!a.hasKeys) return '<span class="tag t-warn">缺设备密钥</span>';
-  return '<span class="tag t-idle">今日未签</span>';
-}
-function msgTrae(a){
-  if(a.signedToday) return a.lastState==='checked' ? (a.lastMsg||'') : '';
-  if(a.lastState==='token_dead') return a.lastMsg || '';
-  if(a.lastState==='pending' && a.ranToday) return a.lastMsg || '';
-  if(a.lastState==='error' && a.ranToday) return a.lastMsg || '';
-  return '';
-}
-
-function tagWb(a){
-  if(a.signedToday) return '<span class="tag t-ok">已签</span>';
-  if(a.lastState==='token_dead') return '<span class="tag t-bad">令牌失效</span>';
-  if(a.lastState==='error' && a.ranToday) return '<span class="tag t-bad">签到失败</span>';
-  return '<span class="tag t-idle">今日未签</span>';
-}
-function msgWb(a){
-  if(a.signedToday) return a.lastState==='checked' ? (a.lastMsg||'') : '';
-  if(a.lastState==='token_dead') return a.lastMsg || '';
-  if(a.lastState==='error' && a.ranToday) return a.lastMsg || '';
-  return '';
-}
-
-function tagQoder(a, now){
-  if(a.signedToday) return '<span class="tag t-ok">已签</span>';
-  if(a.cooldownUntil && a.cooldownUntil > now){
-    return '<span class="tag t-warn">限流 ' + Math.ceil((a.cooldownUntil-now)/60000) + ' 分钟</span>';
+  var token = state.tokenSummary;
+  if(token && Array.isArray(token.summary)){
+    var tRow = token.summary.filter(function(x){ return x.platform === p; })[0];
+    if(tRow) html += tokenSummaryItemHtml(tRow, token.days || token.warningDays || 7);
   }
-  if(a.lastState==='token_dead') return '<span class="tag t-bad">令牌失效</span>';
-  if(a.lastState==='pending' && a.ranToday) return '<span class="tag t-warn">待确认</span>';
-  if(a.lastState==='error' && a.ranToday) return '<span class="tag t-bad">签到失败</span>';
-  if(a.lastState==='wait' && a.ranToday){
-    return '<span class="tag t-idle">无可领</span>';
-  }
-  return '<span class="tag t-idle">今日未签</span>';
-}
-function msgQoder(a){
-  if(a.signedToday) return a.lastMsg || '';
-  if(a.lastState==='token_dead' || a.lastState==='error' || a.lastState==='pending' || a.lastState==='wait'){
-    return a.lastMsg || '';
-  }
-  return '';
-}
-
-function tagMinimax(a, now){
-  if(a.signedToday) return '<span class="tag t-ok">已签</span>';
-  if(a.cooldownUntil && a.cooldownUntil > now){
-    return '<span class="tag t-warn">冷却 ' + Math.ceil((a.cooldownUntil-now)/60000) + ' 分钟</span>';
-  }
-  if(a.lastState==='token_dead') return '<span class="tag t-bad">令牌失效</span>';
-  if(a.lastState==='error' && a.ranToday) return '<span class="tag t-bad">签到失败</span>';
-  if(a.lastState==='wait' && a.ranToday) return '<span class="tag t-idle">无可领</span>';
-  return '<span class="tag t-idle">今日未签</span>';
-}
-function msgMinimax(a){
-  if(a.signedToday) return a.lastState==='checked' ? (a.lastMsg||'') : '';
-  if(a.lastState==='token_dead' || a.lastState==='error' || a.lastState==='wait') return a.lastMsg || '';
-  return '';
+  if(token && Array.isArray(token.alerts)) html += tokenAlertsHtml(p, token);
+  box.innerHTML = html;
 }
 
 function api(path, opts){
@@ -648,7 +602,7 @@ function api(path, opts){
 }
 
 function setLoginErr(m){ $('#loginErr').textContent = m ? String(m) : ''; }
-function showErr(p, e){ $('#err-' + p).textContent = e ? String(e.message || e) : ''; }
+function showErr(p, e){ var el = $('#err-' + p); if(el) el.textContent = e ? String(e.message || e) : ''; }
 
 /* ---------------- 标签页：指示块只靠 transform 滑动 ---------------- */
 
@@ -698,7 +652,7 @@ function selectTab(t){
   document.querySelectorAll('.tab').forEach(function(x){
     x.setAttribute('aria-selected', x === t ? 'true' : 'false');
   });
-  ['trae','wb','qoder','minimax'].forEach(function(k){ $('#panel-' + k).hidden = p !== k; });
+  PLATFORM_KEYS.forEach(function(k){ $('#panel-' + k).hidden = p !== k; });
   placeTabs();
 }
 
@@ -745,133 +699,89 @@ function logout(msg){
   stopWbQr(); stopQoderQr(); stopMinimaxQr();
   state.tok = '';
   state.data = { trae:null, wb:null, qoder:null, minimax:null };
+  state.tokenSummary = null;
+  state.creditSummary = null;
   localStorage.removeItem(PWD_KEY);
   $('#pwd').value = '';
-  $('#list-trae').innerHTML = '<p class="empty">正在读取账号…</p>';
-  $('#list-wb').innerHTML = '<p class="empty">正在读取账号…</p>';
-  $('#list-qoder').innerHTML = '<p class="empty">正在读取账号…</p>';
-  $('#list-minimax').innerHTML = '<p class="empty">正在读取账号…</p>';
+  PLATFORM_KEYS.forEach(function(p){
+    var list = $('#list-' + p);
+    if(list) list.innerHTML = '<p class="empty">正在读取账号…</p>';
+    var sum = $('#platform-summary-' + p);
+    if(sum) sum.innerHTML = '';
+    showErr(p, '');
+  });
   $('#statAll').textContent = '—';
-  var ab = $('#tokenAlerts'); if(ab){ ab.hidden = true; ab.innerHTML = ''; }
-  var ts = $('#tokenSummary'); if(ts){ ts.hidden = true; ts.innerHTML = ''; }
-  var cs = $('#creditSummary'); if(cs){ cs.hidden = true; cs.innerHTML = ''; }
-  showErr('trae',''); showErr('wb',''); showErr('qoder',''); showErr('minimax','');
   setLoginErr(msg || '');
   $('#mainView').hidden = true;
   $('#loginView').hidden = false;
 }
 
-/* ---------------- 列表渲染 ---------------- */
+/* ---------------- 账号卡片与列表渲染（所有平台共用） ---------------- */
 
 function lastRunOf(list){
   var times = list.map(function(a){ return a.lastRun; }).filter(Boolean).sort();
   return times.length ? times[times.length-1].replace('T',' ').slice(0,16) : (list.length ? '暂无记录' : '暂无账号');
 }
 
-function renderTrae(d){
-  var box = $('#list-trae'), now = Date.now();
-  state.data.trae = d;
-  $('#lastRun-trae').textContent = lastRunOf(d.accounts);
-  $('#cntTrae').textContent = d.accounts.filter(function(a){ return a.signedToday; }).length + '/' + d.accounts.length;
-  if(!d.accounts.length){ box.innerHTML = '<p class="empty">还没有账号，用右边的扫码登录添加一个。</p>'; return; }
-  box.innerHTML = '<table><thead><tr><th>备注</th><th>状态</th><th>本次</th><th>余额</th><th>上次运行</th><th>操作</th></tr></thead><tbody>'
-    + d.accounts.map(function(a){
-        var m = msgTrae(a);
-        var gain = (a.lastState==='checked' && a.lastCredit!=null) ? '+' + a.lastCredit : '—';
-        return '<tr>'
-          + '<td class="labcell" data-label="备注">' + labCellHtml('trae', a.id, a.label) + '</td>'
-          + '<td class="st" data-label="状态">' + tagTrae(a, now) + tokenTagHtml(a)
-            + (m ? '<div class="msg">' + esc(m) + '</div>' : '') + '</td>'
-          + '<td class="num" data-label="本次">' + gain + '</td>'
-          + '<td class="num" data-label="余额">' + fmt(a.credits) + '</td>'
-          + '<td class="time" data-label="上次运行">' + (a.lastRun ? esc(a.lastRun.replace('T',' ').slice(5,16)) : '—') + '</td>'
-          + '<td class="ops" data-label="操作"><button type="button" class="btn btn--secondary btn--sm" data-del="trae|' + esc(a.id) + '">删除</button></td>'
-          + '</tr>';
-      }).join('') + '</tbody></table>'
-    + '<p class="note">点账号名或右边的铅笔可以改备注。</p>';
-  bindDel();
+function ensureCard(p){
+  var card = document.querySelector('[data-accounts-card="' + p + '"]');
+  if(!card || card.dataset.built) return card;
+  var meta = PLATFORMS[p];
+  card.innerHTML = '<div class="card-head">'
+    + '<div><h2>' + esc(meta.title) + '</h2>'
+    + '<p class="meta">上次运行 <span id="lastRun-' + p + '">—</span></p></div>'
+    + '<div class="row">'
+    + '<button type="button" class="btn btn--primary" data-run="' + p + '">立即签到</button>'
+    + '<button type="button" class="btn btn--secondary" data-refresh="' + p + '">刷新列表</button>'
+    + '</div></div>'
+    + '<div class="err" id="err-' + p + '"></div>'
+    + '<div id="platform-summary-' + p + '"></div>'
+    + '<div class="list" id="list-' + p + '"><p class="empty">正在读取账号…</p></div>';
+  card.dataset.built = '1';
+  card.querySelector('[data-run]').onclick = function(){ runOne(p); };
+  card.querySelector('[data-refresh]').onclick = function(){ load(p); };
+  return card;
 }
 
-function renderWb(d){
-  var box = $('#list-wb');
-  var today = bjToday();
-  // WorkBuddy 的列表接口只返回 lastOkDate / lastRun，这里按当天现算今日状态
-  d.accounts.forEach(function(a){
-    a.signedToday = a.lastOkDate === today;
-    a.ranToday = !!a.lastRun && a.lastRun.slice(0,10) === today;
-  });
-  state.data.wb = d;
-  $('#lastRun-wb').textContent = lastRunOf(d.accounts);
-  $('#cntWb').textContent = d.accounts.filter(function(a){ return a.signedToday; }).length + '/' + d.accounts.length;
-  if(!d.accounts.length){ box.innerHTML = '<p class="empty">还没有账号，用右边的扫码登录添加一个。</p>'; return; }
-  box.innerHTML = '<table><thead><tr><th>备注</th><th>状态</th><th>连签</th><th>本期</th><th>上次运行</th><th>操作</th></tr></thead><tbody>'
-    + d.accounts.map(function(a){
-        var m = msgWb(a);
-        return '<tr>'
-          + '<td class="labcell" data-label="备注">' + labCellHtml('wb', a.id, a.label) + '</td>'
-          + '<td class="st" data-label="状态">' + tagWb(a) + tokenTagHtml(a)
-            + (m ? '<div class="msg">' + esc(m) + '</div>' : '') + '</td>'
-          + '<td class="num" data-label="连签">' + (a.streak==null ? '—' : a.streak + ' 天') + '</td>'
-          + '<td class="num" data-label="本期">' + fmt(a.total) + '</td>'
-          + '<td class="time" data-label="上次运行">' + (a.lastRun ? esc(a.lastRun.replace('T',' ').slice(5,16)) : '—') + '</td>'
-          + '<td class="ops" data-label="操作"><button type="button" class="btn btn--secondary btn--sm" data-del="wb|' + esc(a.id) + '">删除</button></td>'
+function renderPlatform(p, d){
+  var meta = PLATFORMS[p];
+  if(!meta) return;
+  ensureCard(p);
+  if(d) state.data[p] = d;
+  d = state.data[p];
+  if(!d) return;
+  if(meta.prepare) meta.prepare(d);
+  var accounts = Array.isArray(d.accounts) ? d.accounts : [];
+  var lastRun = $('#lastRun-' + p);
+  if(lastRun) lastRun.textContent = lastRunOf(accounts);
+  var cnt = $('#cnt-' + p);
+  if(cnt) cnt.textContent = accounts.filter(function(a){ return a.signedToday; }).length + '/' + accounts.length;
+  var box = $('#list-' + p);
+  if(!box) return;
+  if(!accounts.length){ box.innerHTML = '<p class="empty">' + esc(meta.empty) + '</p>'; bindDel(); renderPlatformSummary(p); return; }
+  var now = Date.now();
+  var heads = '<th>备注</th><th>状态</th>';
+  meta.columns.forEach(function(c){ heads += '<th>' + esc(c.label) + '</th>'; });
+  heads += '<th>上次运行</th><th>操作</th>';
+  box.innerHTML = '<table><thead><tr>' + heads + '</tr></thead><tbody>'
+    + accounts.map(function(a){
+        var m = platformMsg(a, meta.tagOpts);
+        var extra = meta.chip ? meta.chip(a) : '';
+        var row = '<tr>'
+          + '<td class="labcell" data-label="备注">' + labCellHtml(p, a.id, a.label, extra) + '</td>'
+          + '<td class="st" data-label="状态">' + platformTag(a, now, meta.tagOpts) + tokenTagHtml(a)
+          + (m ? '<div class="msg">' + esc(m) + '</div>' : '') + '</td>';
+        meta.columns.forEach(function(c){
+          row += '<td class="' + c.cls + '" data-label="' + esc(c.label) + '">' + c.html(a) + '</td>';
+        });
+        row += '<td class="time" data-label="上次运行">' + (a.lastRun ? esc(a.lastRun.replace('T',' ').slice(5,16)) : '—') + '</td>'
+          + '<td class="ops" data-label="操作"><button type="button" class="btn btn--secondary btn--sm" data-del="' + p + '|' + esc(a.id) + '">删除</button></td>'
           + '</tr>';
+        return row;
       }).join('') + '</tbody></table>'
     + '<p class="note">点账号名或右边的铅笔可以改备注。</p>';
   bindDel();
-}
-
-function renderQoder(d){
-  var box = $('#list-qoder'), now = Date.now();
-  state.data.qoder = d;
-  $('#lastRun-qoder').textContent = lastRunOf(d.accounts);
-  $('#cntQoder').textContent = d.accounts.filter(function(a){ return a.signedToday; }).length + '/' + d.accounts.length;
-  if(!d.accounts.length){ box.innerHTML = '<p class="empty">还没有账号，用右边的国内版或国际版按钮添加一个。</p>'; return; }
-  box.innerHTML = '<table><thead><tr><th>备注</th><th>状态</th><th>本次</th><th>累计</th><th>上次运行</th><th>操作</th></tr></thead><tbody>'
-    + d.accounts.map(function(a){
-        var m = msgQoder(a);
-        var gain = (a.lastState==='checked' && a.lastCredit!=null) ? '+' + a.lastCredit : '—';
-        var intl = a.region === 'intl';
-        var rgn = '<span class="rgn" title="' + (intl ? '国际版 qoder.com' : '国内版 qoder.com.cn') + '">'
-          + (intl ? '国际版' : '国内版') + '</span>';
-        return '<tr>'
-          + '<td class="labcell" data-label="备注">' + labCellHtml('qoder', a.id, a.label, rgn) + '</td>'
-          + '<td class="st" data-label="状态">' + tagQoder(a, now) + tokenTagHtml(a)
-            + (m ? '<div class="msg">' + esc(m) + '</div>' : '') + '</td>'
-          + '<td class="num" data-label="本次">' + gain + '</td>'
-          + '<td class="num" data-label="累计">' + fmt(a.totalCredit) + '</td>'
-          + '<td class="time" data-label="上次运行">' + (a.lastRun ? esc(a.lastRun.replace('T',' ').slice(5,16)) : '—') + '</td>'
-          + '<td class="ops" data-label="操作"><button type="button" class="btn btn--secondary btn--sm" data-del="qoder|' + esc(a.id) + '">删除</button></td>'
-          + '</tr>';
-      }).join('') + '</tbody></table>'
-    + '<p class="note">点账号名或右边的铅笔可以改备注。</p>';
-  bindDel();
-}
-
-function renderMinimax(d){
-  var box = $('#list-minimax'), now = Date.now();
-  state.data.minimax = d;
-  $('#lastRun-minimax').textContent = lastRunOf(d.accounts);
-  $('#cntMinimax').textContent = d.accounts.filter(function(a){ return a.signedToday; }).length + '/' + d.accounts.length;
-  if(!d.accounts.length){ box.innerHTML = '<p class="empty">还没有账号，用右边的设备码登录添加一个。</p>'; return; }
-  box.innerHTML = '<table><thead><tr><th>备注</th><th>状态</th><th>连签</th><th>本次</th><th>累计</th><th>上次运行</th><th>操作</th></tr></thead><tbody>'
-    + d.accounts.map(function(a){
-        var m = msgMinimax(a);
-        var gain = (a.lastState==='checked' && a.lastCredit!=null) ? '+' + a.lastCredit : '—';
-        var rgn = '<span class="rgn">' + (a.region === 'io' ? '国际版' : '国内版') + '</span>';
-        return '<tr>'
-          + '<td class="labcell" data-label="备注">' + labCellHtml('minimax', a.id, a.label, rgn) + '</td>'
-          + '<td class="st" data-label="状态">' + tagMinimax(a, now) + tokenTagHtml(a)
-            + (m ? '<div class="msg">' + esc(m) + '</div>' : '') + '</td>'
-          + '<td class="num" data-label="连签">' + (a.streak==null ? '—' : a.streak + ' 天') + '</td>'
-          + '<td class="num" data-label="本次">' + gain + '</td>'
-          + '<td class="num" data-label="累计">' + fmt(a.totalCredit) + '</td>'
-          + '<td class="time" data-label="上次运行">' + (a.lastRun ? esc(a.lastRun.replace('T',' ').slice(5,16)) : '—') + '</td>'
-          + '<td class="ops" data-label="操作"><button type="button" class="btn btn--secondary btn--sm" data-del="minimax|' + esc(a.id) + '">删除</button></td>'
-          + '</tr>';
-      }).join('') + '</tbody></table>'
-    + '<p class="note">点账号名或右边的铅笔可以改备注。</p>';
-  bindDel();
+  renderPlatformSummary(p);
 }
 
 /* 备注单元格：名字 + 常驻铅笔，点哪个都能就地改名；extra 用来插版本小标 */
@@ -938,7 +848,7 @@ function bindDel(){
 }
 
 function renderStat(){
-  var loaded = ['trae','wb','qoder','minimax'].filter(function(k){ return state.data[k]; });
+  var loaded = PLATFORM_KEYS.filter(function(k){ return state.data[k]; });
   if(!loaded.length){ $('#statAll').textContent = '—'; return; }
   var all = [];
   loaded.forEach(function(k){ all = all.concat(state.data[k].accounts || []); });
@@ -960,20 +870,25 @@ var API_URL = {
 function load(p){
   return api(API_URL.list[p])
     .then(function(d){
-      if(p === 'trae') renderTrae(d);
-      else if(p === 'wb') renderWb(d);
-      else if(p === 'qoder') renderQoder(d);
-      else renderMinimax(d);
+      renderPlatform(p, d);
       renderStat();
     })
     .catch(function(e){ showErr(p, e); renderStat(); });
 }
 
+function loadSummaries(){
+  return Promise.all([
+    api('/api/token-alerts').then(function(d){ state.tokenSummary = d; }).catch(function(){}),
+    api('/api/credit-expiry').then(function(d){ state.creditSummary = d; }).catch(function(){}),
+  ]).then(function(){
+    PLATFORM_KEYS.forEach(function(p){ if(state.data[p]) renderPlatformSummary(p); });
+  });
+}
+
 function loadAll(){
   return Promise.all([
     load('trae'), load('wb'), load('qoder'), load('minimax'),
-    api('/api/token-alerts').then(renderTokenAlerts).catch(function(){}),
-    api('/api/credit-expiry').then(renderCreditSummary).catch(function(){}),
+    loadSummaries(),
   ]);
 }
 
@@ -1442,13 +1357,7 @@ function setSave(){
 }
 
 $('#runAll').onclick = runAll;
-
-document.querySelectorAll('[data-run]').forEach(function(b){
-  b.onclick = function(){ runOne(b.dataset.run); };
-});
-document.querySelectorAll('[data-refresh]').forEach(function(b){
-  b.onclick = function(){ load(b.dataset.refresh); };
-});
+PLATFORM_KEYS.forEach(function(p){ ensureCard(p); });
 
 /* 页面挂着过夜也能自动翻篇：只在日期真的变了才重新拉列表 */
 var dayMark = bjToday();
