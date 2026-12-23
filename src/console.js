@@ -154,6 +154,14 @@ const PAGE = `<!DOCTYPE html>
     color:var(--muted);font-size:var(--t-label);font-weight:500;white-space:nowrap}
   .list .msg{margin-top:var(--s-1);color:var(--muted);font-size:var(--t-small)}
 
+  .toksum{margin-top:var(--s-4);display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2) var(--s-4);
+    padding:var(--s-2) var(--s-4);border:1px solid var(--line);border-radius:var(--r-md);
+    background:var(--surface);font-size:var(--t-small);color:var(--muted)}
+  .toksum b{color:var(--ink);font-weight:500}
+  .toksum .toksum-item{display:inline-flex;align-items:center;gap:var(--s-2);white-space:nowrap}
+  .toksum .toksum-num{font-weight:500;color:var(--ink);font-variant-numeric:tabular-nums}
+  .toksum .toksum-num.is-warn{color:var(--state-warn)}
+  .toksum .toksum-num.is-bad{color:var(--state-bad)}
   .alertbar{margin-top:var(--s-4);padding:var(--s-3) var(--s-4);border:1px solid rgba(201,138,0,.35);
     border-radius:var(--r-md);background:rgba(201,138,0,.08);font-size:var(--t-small);line-height:1.7}
   .alertbar--bad{border-color:rgba(214,69,69,.35);background:rgba(214,69,69,.07)}
@@ -300,6 +308,7 @@ const PAGE = `<!DOCTYPE html>
       <button type="button" class="tab" role="tab" id="tab-minimax" aria-controls="panel-minimax" aria-selected="false" data-tab="minimax">MiniMax Code <b id="cntMinimax">0</b></button>
     </nav>
 
+    <div class="toksum" id="tokenSummary" hidden></div>
     <div class="alertbar" id="tokenAlerts" role="status" hidden></div>
 
     <section class="panel" id="panel-trae" role="tabpanel" aria-labelledby="tab-trae">
@@ -462,9 +471,32 @@ function tokenDetail(a){
   if(left < 86400000) return '约 ' + Math.ceil(left/3600000) + ' 小时后过期（' + t + '）';
   return '约 ' + Math.ceil(left/86400000) + ' 天后过期（' + t + '）';
 }
+function renderTokenSummary(d){
+  var box = $('#tokenSummary');
+  if(!box) return;
+  var days = (d && d.days) || (d && d.warningDays) || 7;
+  var rows = (d && d.summary) || [];
+  if(!rows.length){ box.hidden = true; box.innerHTML = ''; return; }
+  var totals = (d && d.totals) || {};
+  box.innerHTML = '<b>' + esc(days) + ' 天内令牌到期</b>'
+    + rows.map(function(p){
+        var exp = Number(p.expiringWithinDays || 0);
+        var dead = Number(p.expired || 0);
+        var unknown = Number(p.unknown || 0);
+        var cls = dead ? ' is-bad' : (exp ? ' is-warn' : '');
+        var text = dead ? (exp ? exp + ' 个即将过期，' + dead + ' 个已过期' : dead + ' 个已过期') : (exp ? exp + ' 个即将过期' : '无即将过期');
+        if(unknown) text += '（' + unknown + ' 个未识别到期时间）';
+        return '<span class="toksum-item">' + esc(p.name || p.platform) + ' <span class="toksum-num' + cls + '">' + esc(text) + '</span></span>';
+      }).join('')
+    + (Number(totals.expiringWithinDays || 0) + Number(totals.expired || 0) > 0
+        ? '<span class="toksum-item">合计 <span class="toksum-num is-warn">' + (Number(totals.expiringWithinDays || 0) + Number(totals.expired || 0)) + '</span></span>'
+        : '');
+  box.hidden = false;
+}
 function renderTokenAlerts(d){
   var box = $('#tokenAlerts');
   if(!box) return;
+  renderTokenSummary(d);
   var list = (d && d.alerts) || [];
   if(!list.length){ box.hidden = true; box.innerHTML = ''; return; }
   var names = API_URL.name || {};
@@ -677,6 +709,7 @@ function logout(msg){
   $('#list-minimax').innerHTML = '<p class="empty">正在读取账号…</p>';
   $('#statAll').textContent = '—';
   var ab = $('#tokenAlerts'); if(ab){ ab.hidden = true; ab.innerHTML = ''; }
+  var ts = $('#tokenSummary'); if(ts){ ts.hidden = true; ts.innerHTML = ''; }
   showErr('trae',''); showErr('wb',''); showErr('qoder',''); showErr('minimax','');
   setLoginErr(msg || '');
   $('#mainView').hidden = true;

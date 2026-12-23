@@ -119,6 +119,55 @@ export function classifyToken({ expiresAt, dead = false, now = Date.now(), warnD
   };
 }
 
+/**
+ * 按平台汇总「未来 N 天内会过期 / 已过期 / 没有过期时间」的账号数，
+ * 用来回答「每个平台 7 天内有多少令牌要过期」。days 默认取 7。
+ */
+export function summarizeTokenAlerts(alerts, { days = DEFAULT_WARN_DAYS, now = Date.now() } = {}) {
+  const n = Number.isFinite(Number(days)) && Number(days) > 0 ? Number(days) : DEFAULT_WARN_DAYS;
+  const windowMs = n * DAY_MS;
+  const perPlatform = {};
+  for (const key of Object.keys(PLATFORM_NAMES)) {
+    perPlatform[key] = {
+      platform: key,
+      name: PLATFORM_NAMES[key],
+      expiringWithinDays: 0,
+      expired: 0,
+      unknown: 0,
+      total: 0,
+    };
+  }
+  const list = Array.isArray(alerts) ? alerts : [];
+  const counted = [];
+  for (const a of list) {
+    const key = String(a?.platform || '');
+    if (!perPlatform[key]) continue;
+    perPlatform[key].total += 1;
+    const exp = normalizeExpiryMs(a.tokenExpiresAt) || 0;
+    const dead = a.tokenState === 'expired' || a.lastState === 'token_dead';
+    if (dead || (exp && exp <= now)) {
+      perPlatform[key].expired += 1;
+    } else if (exp && exp - now <= windowMs) {
+      perPlatform[key].expiringWithinDays += 1;
+    } else if (!exp) {
+      perPlatform[key].unknown += 1;
+    }
+    counted.push({ platform: key, id: a.id, state: dead ? 'expired' : exp && exp - now <= windowMs ? 'expiring' : 'ok' });
+  }
+  const rows = Object.values(perPlatform);
+  const totals = rows.reduce(
+    (acc, r) => {
+      acc.expiringWithinDays += r.expiringWithinDays;
+      acc.expired += r.expired;
+      acc.unknown += r.unknown;
+      acc.total += r.total;
+      return acc;
+    },
+    { expiringWithinDays: 0, expired: 0, unknown: 0, total: 0 }
+  );
+  return { days: n, now, platforms: rows, totals };
+}
+
 const bjTime = (ms) => new Date(Number(ms) + 8 * 3600e3).toISOString().slice(5, 16).replace('T', ' ');
 
 function remainingText(ms, now) {
@@ -133,9 +182,22 @@ function remainingText(ms, now) {
  * 把待提醒的账号格式化成一条飞书/Telegram/QQ 都能直接发的纯文本。
  * alerts 里每一项来自各平台列表接口或 collectTokenAlerts()。
  */
-export function formatTokenAlerts(alerts, atMs = Date.now()) {
+export function formatTokenAlerts(alerts, atMs = Date.now(), { days = DEFAULT_WARN_DAYS, summary: provided } = {}) {
   const list = Array.isArray(alerts) ? alerts : [];
   const lines = ['⏰ 令牌过期提醒 · ' + bjTime(atMs)];
+  // 通知正文里的汇总优先用「全部账号」的快照，只传需要提醒的账号时退回按本列表算
+  const summary = Array.isArray(provided)
+    ? { platforms: provided }
+    : summarizeTokenAlerts(list, { days, now: atMs });
+  const parts = summary.platforms.map((p) => {
+    const bits = [];
+    if (p.expiringWithinDays) bits.push('即将过期 ' + p.expiringWithinDays);
+    if (p.expired) bits.push('已过期 ' + p.expired);
+    if (p.unknown) bits.push('未识别 ' + p.unknown);
+    return p.name + ' ' + (bits.length ? bits.join(' / ') : '无');
+  });
+  lines.push(`${days} 天内令牌过期情况：` + parts.join('；'));
+  lines.push('');
   lines.push('以下账号的登录令牌已失效或即将过期，请尽快到控制台重新添加对应账号：');
   const order = ['trae', 'wb', 'qoder', 'minimax'];
   const keys = [...new Set(list.map((a) => String(a.platform || '')))].sort((a, b) => {
