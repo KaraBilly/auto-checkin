@@ -79,6 +79,7 @@ export function loadConfig(source = process.env) {
     QODER_MACHINE_TYPE: text(source.QODER_MACHINE_TYPE),
     MINIMAX_DESKTOP_VERSION: text(source.MINIMAX_DESKTOP_VERSION),
     TOKEN_EXPIRY_WARN_DAYS: text(source.TOKEN_EXPIRY_WARN_DAYS),
+    CREDIT_EXPIRY_WARN_DAYS: text(source.CREDIT_EXPIRY_WARN_DAYS),
   };
 
   return { server, env };

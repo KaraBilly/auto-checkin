@@ -130,6 +130,7 @@ ssh my-server "cp ~/daily-checkin/data/kv.json ~/kv-backup.json" # 备份（密�
 | `QODER_MACHINE_TOKEN` / `QODER_MACHINE_CODE` / `QODER_MACHINE_TYPE` | | — | Qoder 设备通行证（UMID 三件套），**国际版必需**，见下文 |
 | `MINIMAX_DESKTOP_VERSION` | | `0.8.7` | MiniMax Code 客户端版本号，接口升级后可跟着调 |
 | `TOKEN_EXPIRY_WARN_DAYS` | | `7` | 令牌过期提前几天提醒（网页横幅 + 通知渠道） |
+| `CREDIT_EXPIRY_WARN_DAYS` | | 沿用 `TOKEN_EXPIRY_WARN_DAYS`（默认 `7`） | 积分过期提前几天提醒（网页汇总条 + 通知渠道） |
 
 ## 使用
 
@@ -241,6 +242,19 @@ MiniMax Code  ✅ 1/1
 - 各平台续期时拿到新的 refresh token 会同步更新过期时间；如果响应里没有可读的过期时间，则该账号不显示过期时间、也不会误报。
 - 也可以直接查询 `GET /api/token-alerts?days=7`，返回 `summary`（每个平台的 `expiringWithinDays` / `expired` / `unknown` / `accessExpiringWithinDays` / `nextRefreshExpiresAt` / `nextAccessExpiresAt` / `total`）、`totals` 和 `alerts` 列表。
 
+### 积分过期提醒
+
+「7 天内有多少积分要过期」按平台汇总，和登录令牌是两套数据（取各平台真实的积分包到期时间）：
+
+- **网页**：控制台顶栏下方有一行「7 天内积分到期」的按平台汇总（即将过期积分数 / 已过期积分 / 余额 / 最近到期时间，可用 `?days=N` 调整天数）。
+- **通知渠道**（飞书 / Telegram / QQ 机器人）：「签到全部账号」、定时签到和 `/cron` 跑完后，若存在 N 天内即将过期或已过期的积分，会按已启用的渠道发一条「🪙 积分过期提醒」，写明每个账号的剩余积分、笔数和最近到期时间；同一天同一份汇总只发一次，内容变化会重新提醒。
+- 各平台积分到期来源：
+  - **Trae**：`user_current_entitlement_list` 的 `user_entitlement_pack_list`，每个积分包取 `quota.credits_limit - usage.credits_amount` 作为剩余、`expire_time` / `end_time` 作为到期时间。
+  - **WorkBuddy**：先取 `get-user-resource-summary` 的包列表，再按包代码查 `get-user-resource-free-packages` / `paid-packages`，按 `CapacityRemainPrecise`（或 `CycleCapacityRemainPrecise`）和 `DeductionEndTime` / `ExpiredTime` / `CycleEndTime` 计算；月套餐的 `CycleEndTime` 为到期时间。
+  - **MiniMax Code**：`/minimax-cloud/api/v1/credit/details` 的 `remaining_amount` 与 `expire_at_ms`（签到积分 30 天过期）。
+  - **Qoder**：`/sash/api/v2/me/usage` 只返回总额度和剩余，没有逐包到期时间（`expiresAt` 为 9999 哨兵），因此汇总里显示「无到期信息」并给出余额，不误报。
+- 也可以直接查询 `GET /api/credit-expiry?days=7`，返回 `summary`（每个平台的 `expiringCredits` / `expiringPackages` / `expiredCredits` / `expiredPackages` / `totalRemaining` / `noExpiryCredits` / `nextExpiresAt` / `hasExpiry` / `accounts` / `errors`）、`totals` 和 `expiring` 明细。
+
 ## API 概览
 
 | 路径 | 鉴权 | 说明 |
@@ -250,6 +264,7 @@ MiniMax Code  ✅ 1/1
 | `GET` `POST /api/settings` | admin | 自动签到开关与时间读写（保存后热生效） |
 | `GET` `POST /api/notify` | admin | 通知配置读写 |
 | `GET /api/token-alerts` | admin | 当前已失效 / 即将过期的令牌列表 |
+| `GET /api/credit-expiry` | admin | 按平台汇总 N 天内即将过期 / 已过期的积分 |
 | `POST /api/notify/test` | admin | 按当前配置发测试通知 |
 | `POST /api/run-all` | admin | 四个平台一起签到（`?force=1` 强制） |
 | `/trae` `/wb` `/qoder` `/minimax` + `/api/*` | admin | 各平台账号管理（列表 / 登录 / 改名 / 删除 / 签到） |

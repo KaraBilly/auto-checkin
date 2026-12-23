@@ -308,6 +308,7 @@ const PAGE = `<!DOCTYPE html>
       <button type="button" class="tab" role="tab" id="tab-minimax" aria-controls="panel-minimax" aria-selected="false" data-tab="minimax">MiniMax Code <b id="cntMinimax">0</b></button>
     </nav>
 
+    <div class="toksum" id="creditSummary" hidden></div>
     <div class="toksum" id="tokenSummary" hidden></div>
     <div class="alertbar" id="tokenAlerts" role="status" hidden></div>
 
@@ -470,6 +471,42 @@ function tokenDetail(a){
   if(left < 3600000) return '不足 1 小时后过期（' + t + '）';
   if(left < 86400000) return '约 ' + Math.ceil(left/3600000) + ' 小时后过期（' + t + '）';
   return '约 ' + Math.ceil(left/86400000) + ' 天后过期（' + t + '）';
+}
+function renderCreditSummary(d){
+  var box = $('#creditSummary');
+  if(!box) return;
+  var days = (d && d.days) || (d && d.warningDays) || 7;
+  var rows = (d && d.summary) || [];
+  if(!rows.length){ box.hidden = true; box.innerHTML = ''; return; }
+  var totals = (d && d.totals) || {};
+  function fmtNum(n){
+    var v = Number(n || 0);
+    if(!v) return '0';
+    return String(Math.round(v * 100) / 100);
+  }
+  function fmtExp(ms){ return new Date(Number(ms) + 8*3600e3).toISOString().slice(5,16).replace('T',' '); }
+  box.innerHTML = '<b>' + esc(days) + ' 天内积分到期</b>'
+    + rows.map(function(p){
+        var exp = Number(p.expiringCredits || 0);
+        var dead = Number(p.expiredCredits || 0);
+        var total = Number(p.totalRemaining || 0);
+        var hasExp = !!p.hasExpiry;
+        var errs = Number(p.errors || 0);
+        var cls = dead ? ' is-bad' : (exp ? ' is-warn' : '');
+        var text;
+        if(exp) text = fmtNum(exp) + ' 积分即将过期';
+        else if(!p.accounts) text = '无账号';
+        else if(!hasExp && total > 0) text = '无到期信息（余额 ' + fmtNum(total) + '）';
+        else text = '无即将过期';
+        if(dead) text += '（已过期 ' + fmtNum(dead) + '）';
+        if(errs) text += '（' + errs + ' 个账号读取失败）';
+        var near = p.nextExpiresAt ? ' · 最近到期：' + fmtExp(p.nextExpiresAt) : '';
+        return '<span class="toksum-item">' + esc(p.name || p.platform) + ' <span class="toksum-num' + cls + '">' + esc(text) + '</span>' + esc(near) + '</span>';
+      }).join('')
+    + (Number(totals.expiringCredits || 0) > 0
+        ? '<span class="toksum-item">合计 <span class="toksum-num is-warn">' + fmtNum(totals.expiringCredits) + ' 积分</span></span>'
+        : '');
+  box.hidden = false;
 }
 function renderTokenSummary(d){
   var box = $('#tokenSummary');
@@ -717,6 +754,7 @@ function logout(msg){
   $('#statAll').textContent = '—';
   var ab = $('#tokenAlerts'); if(ab){ ab.hidden = true; ab.innerHTML = ''; }
   var ts = $('#tokenSummary'); if(ts){ ts.hidden = true; ts.innerHTML = ''; }
+  var cs = $('#creditSummary'); if(cs){ cs.hidden = true; cs.innerHTML = ''; }
   showErr('trae',''); showErr('wb',''); showErr('qoder',''); showErr('minimax','');
   setLoginErr(msg || '');
   $('#mainView').hidden = true;
@@ -935,6 +973,7 @@ function loadAll(){
   return Promise.all([
     load('trae'), load('wb'), load('qoder'), load('minimax'),
     api('/api/token-alerts').then(renderTokenAlerts).catch(function(){}),
+    api('/api/credit-expiry').then(renderCreditSummary).catch(function(){}),
   ]);
 }
 
