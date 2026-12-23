@@ -10,6 +10,7 @@
 
 import { kvFor } from "./kvscope.js";
 import { formatTokenAlerts } from "./token-expiry.js";
+import { formatCreditAlerts } from "./credit-expiry.js";
 
 const NOTIFY_TIMEOUT = 12000;
 
@@ -514,6 +515,12 @@ async function notifyTokenAlerts(env, alerts, opts = {}) {
   return notifyText(env, formatTokenAlerts(list, Date.now(), opts));
 }
 
+/** 积分即将过期提醒：同一条签到结果通知渠道（含飞书） */
+async function notifyCreditAlerts(env, accounts, opts = {}) {
+  const list = Array.isArray(accounts) ? accounts : [];
+  return notifyText(env, formatCreditAlerts(list, Date.now(), opts));
+}
+
 export {
   QQ_OPENID_HELPER,
   PROVIDERS,
@@ -525,4 +532,5 @@ export {
   notifyConfigForUi,
   notifyRun,
   notifyTokenAlerts,
+  notifyCreditAlerts,
 };

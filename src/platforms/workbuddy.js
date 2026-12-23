@@ -310,6 +310,136 @@ async function doCheckin(at) {
 }
 
 /* ------------------------------------------------------------------ */
+/* 积分包到期查询（积分过期提醒用）                                      */
+/* ------------------------------------------------------------------ */
+
+/** WorkBuddy 的时间是北京时间字符串 "YYYY-MM-DD HH:mm:ss" */
+function wbTimeMs(value) {
+  if (value == null || value === '') return 0;
+  if (typeof value === 'number') return value > 1e12 ? Math.round(value) : Math.round(value * 1000);
+  const text = String(value).trim();
+  if (!text) return 0;
+  if (/^\d+$/.test(text)) return wbTimeMs(Number(text));
+  const ms = Date.parse(text.replace(' ', 'T') + '+08:00');
+  return Number.isFinite(ms) && ms > 0 ? ms : 0;
+}
+
+function packRemainingOf(p) {
+  if (Number(p?.CapacityType) === 4) {
+    const slice = Array.isArray(p.SlicePeriodUsageDetails) ? p.SlicePeriodUsageDetails[0] : null;
+    if (slice) {
+      const n = Number(slice.SlicePeriodCapacityRemainPrecise ?? slice.SlicePeriodCapacityRemain ?? 0);
+      if (Number.isFinite(n)) return Math.max(n, 0);
+    }
+    const cycle = Number(p.CycleCapacityRemainPrecise ?? p.CycleCapacityRemain ?? 0);
+    return Number.isFinite(cycle) ? Math.max(cycle, 0) : 0;
+  }
+  const n = Number(p?.CapacityRemainPrecise ?? p?.CapacityRemain ?? p?.CycleCapacityRemainPrecise ?? 0);
+  return Number.isFinite(n) ? Math.max(n, 0) : 0;
+}
+
+function packExpiryOf(p) {
+  if (Number(p?.CapacityType) === 4) {
+    return wbTimeMs(p?.CycleEndTime) || wbTimeMs(p?.DeductionEndTime) || 0;
+  }
+  return (
+    wbTimeMs(p?.DeductionEndTime) ||
+    wbTimeMs(p?.ExpiredTime) ||
+    wbTimeMs(p?.CycleEndTime) ||
+    0
+  );
+}
+
+function creditPacksFromWb(rows) {
+  const out = [];
+  for (const p of Array.isArray(rows) ? rows : []) {
+    const remaining = packRemainingOf(p);
+    if (remaining <= 0) continue;
+    out.push({
+      remaining,
+      expiresAt: packExpiryOf(p),
+      name: String(p?.PackageName || p?.PackageCode || '').trim(),
+    });
+  }
+  return out;
+}
+
+async function fetchCreditPackages(at) {
+  const sum = await wbFetch('/billing/meter/get-user-resource-summary', {
+    headers: authHeader(at),
+    body: '{}',
+  });
+  if (sum.json?.code !== 0 || !sum.json?.data) {
+    throw new Error('积分汇总失败 code=' + sum.json?.code + ' ' + (sum.json?.msg ?? ''));
+  }
+  const codes = (sum.json.data.Packages || []).map((p) => p.PackageCode).filter(Boolean);
+  const rows = [];
+  const seen = new Set();
+  if (codes.length) {
+    for (const kind of ['free', 'paid']) {
+      const r = await wbFetch(`/billing/meter/get-user-resource-${kind}-packages`, {
+        headers: authHeader(at),
+        body: JSON.stringify({
+          PageNumber: 1,
+          PageSize: 100,
+          Status: [0, 3],
+          IsDisplayTotalInfo: true,
+          OnlyValidPeriod: true,
+          PackageCodes: codes,
+        }),
+      });
+      if (r.json?.code !== 0) continue;
+      for (const p of r.json?.data?.Accounts || []) {
+        const key = String(p?.ResourceId || p?.AccountId || JSON.stringify(p));
+        if (seen.has(key)) continue;
+        seen.add(key);
+        rows.push(p);
+      }
+    }
+  }
+  if (!rows.length) {
+    // 接口没给明细时退回汇总里的包级剩余量（没有到期时间）
+    return (sum.json.data.Packages || []).map((p) => ({
+      remaining: Number(p.CycleRemainCapacity || 0),
+      expiresAt: 0,
+      name: String(p.PackageCode || ''),
+    }));
+  }
+  return creditPacksFromWb(rows);
+}
+
+async function handleCredits(request, env) {
+  const list = await listAccounts(env);
+  const accounts = [];
+  for (const meta of list) {
+    const a = await getAccount(env, meta.id);
+    if (!a) continue;
+    const item = { id: a.id, label: a.label, packs: [] };
+    try {
+      let tokens;
+      try {
+        tokens = await refreshTokens(a.refreshToken);
+      } catch (e) {
+        throw new Error(e.message || String(e));
+      }
+      a.refreshToken = tokens.refreshToken;
+      if (tokens.refreshExpiresIn > 0) a.tokenExpiresAt = Date.now() + tokens.refreshExpiresIn * 1000;
+      else {
+        const exp = jwtExpMs(tokens.refreshToken);
+        if (exp) a.tokenExpiresAt = exp;
+      }
+      a.tokenRefreshedAt = Date.now();
+      await putAccount(env, a);
+      item.packs = await fetchCreditPackages(tokens.accessToken);
+    } catch (e) {
+      item.error = e.message || String(e);
+    }
+    accounts.push(item);
+  }
+  return json({ count: accounts.length, accounts });
+}
+
+/* ------------------------------------------------------------------ */
 /* 单个账号的完整签到流程                                               */
 /* ------------------------------------------------------------------ */
 
@@ -584,6 +714,7 @@ const __mod = {
       if (!a.ok) return a.res;
 
       if (path === '/api/list' && method === 'GET') return handleList(request, env);
+      if (path === '/api/credits' && method === 'GET') return handleCredits(request, env);
       if (path === '/api/login/start' && method === 'POST') return handleLoginStart(request, env);
       if (path === '/api/login/poll' && method === 'GET') return handleLoginPoll(request, env);
       if (path === '/api/remove' && method === 'POST') return handleRemove(request, env);

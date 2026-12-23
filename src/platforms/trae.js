@@ -486,6 +486,25 @@ async function statusOf(token, acct) {
   };
 }
 
+/** 从 entitlement 响应里拆出每个积分包（剩余数量 + 到期时间），用于积分过期提醒 */
+function creditPacksFromEntitle(json) {
+  const root = json?.data || json || {};
+  const packs = root.user_entitlement_pack_list || [];
+  const out = [];
+  for (const p of packs) {
+    const b = p?.entitlement_base_info || {};
+    const limit = Number(b?.quota?.credits_limit || 0);
+    if (!(limit > 0)) continue;
+    const used = Number(p?.usage?.credits_amount || 0);
+    const remaining = Math.max(limit - used, 0);
+    if (remaining <= 0) continue;
+    const expSec = Number(p?.expire_time || b?.end_time || 0);
+    const expiresAt = expSec > 0 ? (expSec > 1e12 ? expSec : expSec * 1000) : 0;
+    out.push({ remaining, expiresAt, name: String(p?.display_desc || p?.group_name || '').trim() });
+  }
+  return out;
+}
+
 /** 查积分余额：优先 usage_summary，再按 entitlement 包求和兜底 */
 async function creditsOf(token, acct) {
   const r = await traeFetch(EP.entitle, { headers: ugHeaders(token, acct), body: '{"require_usage": true}' });
@@ -508,6 +527,49 @@ async function creditsOf(token, acct) {
     }
   }
   return found ? sum : null;
+}
+
+/** 拿到可用的 accessToken；过期就续期并把轮换后的 refreshToken 立刻落盘 */
+async function ensureAccessToken(env, acct) {
+  const now = Date.now();
+  let token = String(acct.accessToken || '');
+  const exp = jwtExp(token);
+  const usable = token && (!exp || exp * 1000 - now > 120000);
+  if (usable) return token;
+  const t = await refreshTokens(acct);
+  acct.refreshToken = t.refreshToken;
+  acct.accessToken = t.accessToken;
+  acct.accessExp = jwtExp(t.accessToken);
+  acct.accessExpiresAt = t.accessExpiresAt || (acct.accessExp ? acct.accessExp * 1000 : 0) || 0;
+  acct.tokenExpiresAt = t.refreshExpiresAt || jwtExpMs(t.refreshToken) || acct.tokenExpiresAt || 0;
+  acct.tokenRefreshedAt = now;
+  await putAccount(env, acct);
+  return acct.accessToken;
+}
+
+async function handleCredits(request, env) {
+  const list = await listAccounts(env);
+  const accounts = [];
+  for (const meta of list) {
+    const a = await getAccount(env, meta.id);
+    if (!a) continue;
+    const item = { id: a.id, label: a.label, packs: [] };
+    try {
+      let token = await ensureAccessToken(env, a);
+      let r = await traeFetch(EP.entitle, { headers: ugHeaders(token, a), body: '{"require_usage": true}' });
+      if (r.status === 401 || r.status === 403) {
+        a.accessToken = '';
+        token = await ensureAccessToken(env, a);
+        r = await traeFetch(EP.entitle, { headers: ugHeaders(token, a), body: '{"require_usage": true}' });
+      }
+      if (r.status >= 400 || !r.json) throw new Error('积分接口返回 HTTP ' + r.status);
+      item.packs = creditPacksFromEntitle(r.json);
+    } catch (e) {
+      item.error = e.message || String(e);
+    }
+    accounts.push(item);
+  }
+  return json({ count: accounts.length, accounts });
 }
 
 /* ------------------------------------------------------------------ */
@@ -1427,6 +1489,7 @@ const __mod = {
       if (path === '/api/login/claim' && method === 'POST') return handleLoginClaim(request, env);
 
       if (path === '/api/list' && method === 'GET') return handleList(request, env);
+      if (path === '/api/credits' && method === 'GET') return handleCredits(request, env);
       if (path === '/api/accounts/remove' && method === 'POST') return handleRemove(request, env);
       if (path === '/api/rename' && method === 'POST') return handleRename(request, env);
       if (path === '/api/run' && method === 'POST') {

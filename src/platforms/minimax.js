@@ -432,6 +432,59 @@ function parsePanel(json) {
   return { days, today: days.find((day) => day && day.is_today === true) || null };
 }
 
+/** 积分明细：每笔签到/购买积分各自带 expire_at_ms，用来统计 N 天内会过期多少 */
+function parseCreditDetails(json) {
+  const details = Array.isArray(json?.details) ? json.details : [];
+  const out = [];
+  for (const d of details) {
+    const remaining = Number(d?.remaining_amount || 0);
+    if (!Number.isFinite(remaining) || remaining <= 0) continue;
+    const expiresAt = Number(d?.expire_at_ms || 0);
+    out.push({
+      remaining,
+      expiresAt: Number.isFinite(expiresAt) && expiresAt > 0 ? expiresAt : 0,
+      // 客户端里 credit_type 非 Purchased 的都是签到赠送积分
+      name: Number(d?.credit_type) === 1 ? '购买积分' : '签到积分',
+    });
+  }
+  return out;
+}
+
+async function handleCredits(request, env) {
+  const list = await listAccounts(env);
+  const accounts = [];
+  for (const meta of list) {
+    const a = await getAccount(env, meta.id);
+    if (!a) continue;
+    const item = { id: a.id, label: a.label, packs: [] };
+    try {
+      let token = await ensureToken(env, a, false);
+      const call = (t) =>
+        callApi({
+          region: a.region,
+          path: '/minimax-cloud/api/v1/credit/details',
+          method: 'GET',
+          token: t,
+          subject: a.subject,
+          appVersion: appVersionOf(env),
+        });
+      let json;
+      try {
+        json = await call(token);
+      } catch (e) {
+        if (!e.auth) throw e;
+        token = await ensureToken(env, a, true);
+        json = await call(token);
+      }
+      item.packs = parseCreditDetails(json);
+    } catch (e) {
+      item.error = e.message || String(e);
+    }
+    accounts.push(item);
+  }
+  return json({ count: accounts.length, accounts });
+}
+
 function parseClaim(json) {
   const data = json?.data;
   if (!data || typeof data !== 'object') throw new Error('签到结果缺少 data 字段');
@@ -845,6 +898,7 @@ const __mod = {
       if (!a.ok) return a.res;
 
       if (path === '/api/list' && method === 'GET') return handleList(request, env);
+      if (path === '/api/credits' && method === 'GET') return handleCredits(request, env);
       if (path === '/api/login/start' && method === 'POST') return handleLoginStart(request, env);
       if (path === '/api/login/poll' && method === 'GET') return handleLoginPoll(request, env);
       if (path === '/api/remove' && method === 'POST') return handleRemove(request, env);

@@ -10,6 +10,7 @@ import { FileKV } from '../src/kv.js';
 import { kvScope } from '../src/kvscope.js';
 import { feishuSign } from '../src/notify.js';
 import { classifyToken, formatTokenAlerts, jwtExpMs, normalizeExpiryMs, summarizeTokenAlerts } from '../src/token-expiry.js';
+import { formatCreditAlerts, normalizeCreditExpiry, summarizeCreditExpiry } from '../src/credit-expiry.js';
 import { matches, parseCron, Scheduler } from '../src/scheduler.js';
 import Minimax from '../src/platforms/minimax.js';
 import Qoder from '../src/platforms/qoder.js';
@@ -487,5 +488,88 @@ test('令牌过期提醒接口返回按平台汇总', async () => {
       assert.equal(p.total, 0);
     }
     assert.equal(data.totals.total, 0);
+  });
+});
+
+test('积分过期汇总：按平台统计 N 天内到期的积分', () => {
+  const now = Date.UTC(2026, 11, 23, 0, 0, 0);
+  const summary = summarizeCreditExpiry([
+    {
+      platform: 'trae',
+      id: 't1',
+      label: '主号',
+      packs: [
+        { remaining: 50, expiresAt: now + 2 * 86400e3 },
+        { remaining: 100, expiresAt: now + 30 * 86400e3 },
+        { remaining: 30, expiresAt: now - 86400e3 },
+      ],
+    },
+    {
+      platform: 'wb',
+      id: 'w1',
+      label: '新号',
+      packs: [
+        { remaining: 100, expiresAt: now + 6 * 86400e3 },
+        { remaining: 500, expiresAt: 0 },
+      ],
+    },
+    { platform: 'qoder', id: 'q1', label: 'Q', packs: [{ remaining: 206, expiresAt: 0 }] },
+    { platform: 'minimax', id: 'm1', label: 'M', packs: [{ remaining: 400, expiresAt: now + 10 * 86400e3 }] },
+  ], { days: 7, now });
+  const row = (k) => summary.platforms.find((p) => p.platform === k);
+  assert.equal(row('trae').expiringCredits, 50);
+  assert.equal(row('trae').expiringPackages, 1);
+  assert.equal(row('trae').expiredCredits, 30);
+  assert.equal(row('trae').totalRemaining, 180);
+  assert.equal(row('wb').expiringCredits, 100);
+  assert.equal(row('wb').noExpiryCredits, 500);
+  assert.equal(row('wb').nextExpiresAt, now + 6 * 86400e3);
+  assert.equal(row('qoder').hasExpiry, false);
+  assert.equal(row('qoder').noExpiryCredits, 206);
+  assert.equal(row('qoder').expiringCredits, 0);
+  assert.equal(row('minimax').expiringCredits, 0);
+  assert.equal(row('minimax').totalRemaining, 400);
+  assert.equal(summary.totals.expiringCredits, 150);
+  assert.equal(summary.totals.expiredCredits, 30);
+  assert.equal(summary.totals.noExpiryCredits, 706);
+  assert.equal(summary.expiring.length, 2);
+
+  // WorkBuddy 的北京时间字符串也能解析
+  const ms = normalizeCreditExpiry('2027-01-10 16:47:26');
+  assert.equal(ms, Date.parse('2027-01-10T16:47:26+08:00'));
+  assert.equal(normalizeCreditExpiry('9999-12-31T00:00:00Z') > Date.now() + 100 * 365 * 86400e3, true);
+
+  const text = formatCreditAlerts([
+    { platform: 'trae', id: 't1', label: '主号', packs: [{ remaining: 50, expiresAt: now + 2 * 86400e3 }] },
+    { platform: 'qoder', id: 'q1', label: 'Q', packs: [{ remaining: 206, expiresAt: 0 }] },
+  ], now, { days: 7 });
+  assert.match(text, /积分过期提醒/);
+  assert.match(text, /7 天内积分过期情况/);
+  assert.match(text, /Trae 50 积分/);
+  assert.match(text, /Qoder 无到期信息/);
+  assert.match(text, /主号：50 积分/);
+});
+
+test('积分过期接口：无账号时各平台为空', async () => {
+  await withEnv(async (env) => {
+    const res = await call(env, '/api/credit-expiry?days=7');
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.days, 7);
+    assert.equal(data.summary.length, 4);
+    assert.equal(data.totals.expiringCredits, 0);
+    assert.equal(data.totals.totalRemaining, 0);
+    assert.deepEqual(data.expiring, []);
+
+    // 没有账号也没配渠道时，签到后的积分提醒安静跳过
+    const cron = await app.fetch(
+      new Request('http://checkin.local/cron', { method: 'POST', headers: { 'X-Cron-Secret': 'test-cron' } }),
+      env,
+      { waitUntil() {} }
+    );
+    assert.equal(cron.status, 200);
+    const body = await cron.json();
+    assert.equal(body.creditAlerts, undefined);
+    assert.equal(body.creditNotifyError, undefined);
   });
 });

@@ -477,6 +477,61 @@ async function fetchCampaigns(at, acct, env, { risk = true, force = true, versio
   return qoderFetch(region, url, { headers: authHeaders(at, region, extra) });
 }
 
+/** 积分到期查询：/sash/api/v2/me/usage 只给了总额度与剩余，没有逐包到期（expiresAt 是 9999 哨兵） */
+async function fetchUsage(at, acct) {
+  const region = regionOf(acct.region);
+  return qoderFetch(region, '/sash/api/v2/me/usage', { headers: authHeaders(at, region, null) });
+}
+
+function creditPacksFromUsage(json) {
+  const u = json?.qoderUsage || json?.data?.qoderUsage || json?.data || json || {};
+  const rows = [];
+  const pushQuota = (q, name, expire) => {
+    if (!q || typeof q !== 'object') return;
+    const remaining = Number(q.remaining ?? Math.max(0, Number(q.total || 0) - Number(q.used || 0)));
+    if (!Number.isFinite(remaining) || remaining <= 0) return;
+    const exp = normalizeExpiryMs(expire || q.expiresAt || q.expires_at || 0);
+    const expiresAt = exp > 0 && exp < Date.now() + 100 * 365 * 86400e3 ? exp : 0;
+    rows.push({ remaining, expiresAt, name });
+  };
+  pushQuota(u.userQuota, '套餐积分', u.expiresAt);
+  pushQuota(u.addOnQuota, '资源包', u.addOnQuota?.expiresAt);
+  pushQuota(u.orgResourcePackage, '共享资源包', u.orgResourcePackage?.expiresAt);
+  for (const p of Array.isArray(u.dedicatedResourcePackages) ? u.dedicatedResourcePackages : []) {
+    pushQuota(p, String(p?.name || '专属资源包').trim(), p?.expiresAt || p?.expires_at);
+  }
+  return rows;
+}
+
+async function handleCredits(request, env) {
+  const list = await listAccounts(env);
+  const accounts = [];
+  for (const meta of list) {
+    const a = await getAccount(env, meta.id);
+    if (!a) continue;
+    const item = { id: a.id, label: a.label, packs: [] };
+    try {
+      let at = String(a.accessToken || '');
+      if (!at) {
+        at = await refreshAccount(a);
+        await putAccount(env, a);
+      }
+      let r = await fetchUsage(at, a);
+      if ((r.status === 401 || r.status === 403) && a.refreshToken) {
+        at = await refreshAccount(a);
+        await putAccount(env, a);
+        r = await fetchUsage(at, a);
+      }
+      if (r.status >= 400) throw new Error('积分接口返回 HTTP ' + r.status);
+      item.packs = creditPacksFromUsage(r.json);
+    } catch (e) {
+      item.error = e.message || String(e);
+    }
+    accounts.push(item);
+  }
+  return json({ count: accounts.length, accounts });
+}
+
 async function claimCampaign(at, campaignId, acct, env) {
   const region = regionOf(acct.region);
   const headers = Object.assign(
@@ -957,6 +1012,7 @@ const __mod = {
       if (!a.ok) return a.res;
 
       if (path === '/api/list' && method === 'GET') return handleList(request, env);
+      if (path === '/api/credits' && method === 'GET') return handleCredits(request, env);
       if (path === '/api/login/start' && method === 'POST') return handleLoginStart(request, env);
       if (path === '/api/login/poll' && method === 'GET') return handleLoginPoll(request, env);
       if (path === '/api/remove' && method === 'POST') return handleRemove(request, env);

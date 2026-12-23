@@ -31,9 +31,11 @@ import {
   notifyConfigForUi,
   notifyRun,
   notifyTokenAlerts,
+  notifyCreditAlerts,
   saveNotifyConfig,
 } from './notify.js';
 import { DEFAULT_WARN_DAYS, summarizeTokenAlerts, warnDaysOf } from './token-expiry.js';
+import { creditWarnDaysOf, summarizeCreditExpiry } from './credit-expiry.js';
 
 /* ---------------- 绑定适配 ---------------- */
 
@@ -44,6 +46,7 @@ function traeEnv(env) {
     ADMIN_TOKEN: env.ADMIN_TOKEN,
     CRON_SECRET: env.CRON_SECRET,
     TOKEN_EXPIRY_WARN_DAYS: env.TOKEN_EXPIRY_WARN_DAYS,
+    CREDIT_EXPIRY_WARN_DAYS: env.CREDIT_EXPIRY_WARN_DAYS,
   };
 }
 
@@ -54,6 +57,7 @@ function wbEnv(env) {
     ADMIN_TOKEN: env.ADMIN_TOKEN,
     CRON_SECRET: env.CRON_SECRET,
     TOKEN_EXPIRY_WARN_DAYS: env.TOKEN_EXPIRY_WARN_DAYS,
+    CREDIT_EXPIRY_WARN_DAYS: env.CREDIT_EXPIRY_WARN_DAYS,
   };
 }
 
@@ -64,6 +68,7 @@ function qoderEnv(env) {
     ADMIN_TOKEN: env.ADMIN_TOKEN,
     CRON_SECRET: env.CRON_SECRET,
     TOKEN_EXPIRY_WARN_DAYS: env.TOKEN_EXPIRY_WARN_DAYS,
+    CREDIT_EXPIRY_WARN_DAYS: env.CREDIT_EXPIRY_WARN_DAYS,
     // UMID 三件套（可选）：让请求看起来来自一台真实客户端。
     // 由本机 Qoder 客户端 / qodercli 的 runtime-info 组件生成，服务端造不出来。
     QODER_MACHINE_TOKEN: env.QODER_MACHINE_TOKEN,
@@ -79,6 +84,7 @@ function minimaxEnv(env) {
     ADMIN_TOKEN: env.ADMIN_TOKEN,
     CRON_SECRET: env.CRON_SECRET,
     TOKEN_EXPIRY_WARN_DAYS: env.TOKEN_EXPIRY_WARN_DAYS,
+    CREDIT_EXPIRY_WARN_DAYS: env.CREDIT_EXPIRY_WARN_DAYS,
     MINIMAX_DESKTOP_VERSION: env.MINIMAX_DESKTOP_VERSION,
   };
 }
@@ -223,6 +229,79 @@ async function collectTokenSummary(env, origin, days) {
   return { ...summary, alerts };
 }
 
+/** 以内部请求读取某平台的积分包（剩余数量 + 到期时间） */
+async function creditsPlatform(mod, env, origin) {
+  const target = new URL('/api/credits', origin);
+  const req = new Request(target.toString(), {
+    method: 'GET',
+    headers: { 'X-Admin-Token': String(env.ADMIN_TOKEN || '') },
+  });
+  const res = await mod.fetch(req, env, { waitUntil() {} });
+  const data = await res.json().catch(() => ({ error: 'HTTP ' + res.status }));
+  if (data?.error) throw new Error(String(data.error));
+  return Array.isArray(data?.accounts) ? data.accounts : [];
+}
+
+/** 汇总四个平台所有账号的积分包，用于网页汇总条与积分过期通知 */
+async function collectCreditSnapshot(env, origin) {
+  const accounts = [];
+  for (const [key, mod, toEnv] of PLATFORMS) {
+    let rows;
+    try {
+      rows = await creditsPlatform(mod, toEnv(env), origin);
+    } catch (e) {
+      accounts.push({ platform: key, id: '', label: '', packs: [], error: e.message || String(e) });
+      continue;
+    }
+    for (const a of rows) {
+      accounts.push({
+        platform: key,
+        id: a.id || '',
+        label: a.label || a.id || '',
+        packs: Array.isArray(a.packs) ? a.packs : [],
+        ...(a.error ? { error: a.error } : {}),
+      });
+    }
+  }
+  return accounts;
+}
+
+/** 按平台统计未来 N 天内会过期的积分（默认 7 天，可由 CREDIT_EXPIRY_WARN_DAYS 覆盖） */
+async function collectCreditSummary(env, origin, days) {
+  const n = Number(days) > 0 ? Number(days) : creditWarnDaysOf(env);
+  const accounts = await collectCreditSnapshot(env, origin);
+  return summarizeCreditExpiry(accounts, { days: n });
+}
+
+/** 积分即将过期时提醒：同一天同一份汇总只发一次，内容变了（有新增临期积分）会再发 */
+async function checkCreditAlerts(env, origin) {
+  const days = creditWarnDaysOf(env);
+  const accounts = await collectCreditSnapshot(env, origin);
+  const summary = summarizeCreditExpiry(accounts, { days });
+  const hot = summary.platforms.some((p) => p.expiringCredits > 0 || p.expiredCredits > 0);
+  if (!hot) return { skipped: true, summary, notified: 0 };
+
+  const kv = kvFor(env, 'alerts:');
+  let sent = {};
+  try {
+    const raw = await kv.get('credit-sent');
+    if (raw) sent = JSON.parse(raw) || {};
+  } catch {
+    sent = {};
+  }
+  const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+  const sig = summary.platforms
+    .map((p) => `${p.platform}:${p.expiringCredits}:${p.expiredCredits}:${p.expiringPackages}`)
+    .join('|');
+  if (sent.date === today && sent.sig === sig) return { skipped: true, summary, notified: 0 };
+
+  const r = await notifyCreditAlerts(env, accounts, { days, summary: summary.platforms });
+  if (!r.skipped && !r.errors) {
+    await kv.put('credit-sent', JSON.stringify({ date: today, sig, at: Date.now() }));
+  }
+  return { ...r, summary, notified: 1 };
+}
+
 /** 同一账号同一天、同一级别只提醒一次；级别升级（如即将过期 → 已过期）当天也会再提醒 */
 async function checkTokenAlerts(env, origin) {
   const { alerts, all } = await collectTokenSnapshot(env, origin);
@@ -289,10 +368,25 @@ async function runAll(env, origin, force) {
   } catch (err) {
     result.tokenNotifyError = [String(err.message || err)];
   }
+  // 积分过期提醒：只在有临期/已过期积分时发送，按天去重
+  try {
+    const c = await checkCreditAlerts(env, origin);
+    const total = c.summary?.totals || {};
+    if (Number(total.expiringCredits || 0) > 0 || Number(total.expiredCredits || 0) > 0) {
+      result.creditAlerts = {
+        expiringCredits: total.expiringCredits,
+        expiredCredits: total.expiredCredits,
+        notified: c.notified || 0,
+      };
+      if (c.errors) result.creditNotifyError = c.errors;
+    }
+  } catch (err) {
+    result.creditNotifyError = [String(err.message || err)];
+  }
   return result;
 }
 
-export { runAll, collectTokenAlerts, checkTokenAlerts };
+export { runAll, collectTokenAlerts, checkTokenAlerts, collectCreditSnapshot, collectCreditSummary, checkCreditAlerts };
 
 /* ---------------- 入口 ---------------- */
 
@@ -394,6 +488,21 @@ export default {
         });
       }
 
+      // 积分过期汇总（网页汇总条与外部查询共用）：每个平台 N 天内有多少积分会过期
+      if (path === '/api/credit-expiry' && method === 'GET') {
+        const a = requireAdmin(request, env);
+        if (!a.ok) return a.res;
+        const days = Number(url.searchParams.get('days')) || creditWarnDaysOf(env);
+        const snap = await collectCreditSummary(env, url.origin, days);
+        return json({
+          warningDays: creditWarnDaysOf(env),
+          days: snap.days,
+          summary: snap.platforms,
+          totals: snap.totals,
+          expiring: snap.expiring,
+        });
+      }
+
       // 通知配置：读（脱敏）/ 写
       if (path === '/api/notify' && method === 'GET') {
         const a = requireAdmin(request, env);
@@ -469,6 +578,11 @@ export default {
         await Promise.allSettled(pending);
         try {
           await checkTokenAlerts(env, 'http://internal');
+        } catch {
+          /* 提醒失败不影响签到 */
+        }
+        try {
+          await checkCreditAlerts(env, 'http://internal');
         } catch {
           /* 提醒失败不影响签到 */
         }
